@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prescription | MediConnect BD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-navbar" class="navbar"></header>
+  <main class="container">
+    <section class="card" style="max-width:640px; margin:2rem auto; text-align:center;">
+      <h1 style="font-size:1.35rem; margin-bottom:0.5rem;">Prescriptions are submitted in the consultation room</h1>
+      <p style="color:var(--text-secondary);">Open the assigned appointment to prepare a prescription during the call and submit it after ending the call.</p>
+      <a href="schedule.html" class="btn btn-primary" style="margin-top:1rem;">Go to My Schedule</a>
+    </section>
+  </main>
+  <footer id="app-footer" class="footer"></footer>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/cloud-store.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', async () => {
+      await Store.ready;
+      const doctor = App.requireAuth(['doctor']);
+      if (!doctor) return;
+      App.initNavigation('schedule');
+      App.renderFooter();
+      const apptId = App.getQueryParam('id');
+      const db = Store.getDB();
+      const appt = db.appointments.find(a => a.id === apptId && a.doctorId === doctor.id);
+      if (appt) window.location.replace(`consult.html?id=${encodeURIComponent(appt.id)}`);
+    });
+  </script>
+</body>
+</html>

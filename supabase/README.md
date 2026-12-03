@@ -1,0 +1,43 @@
+# Supabase Cloud setup
+
+The browser app uses Supabase Auth, the project database, and Supabase Realtime. It uses only the project's publishable key; never put a `service_role` or secret key in this frontend.
+
+## Run the app locally
+
+1. Run `npm install`.
+2. Run `npm run dev`.
+3. Open `http://127.0.0.1:5173`.
+4. In Supabase Dashboard → Authentication → URL Configuration, allow `http://127.0.0.1:5173/login.html` as a redirect URL. Enable email confirmation for account signup.
+
+`js/supabase-config.js` contains the project's URL and publishable key. Publishable keys are intended for browser use; Row Level Security is the access boundary.
+
+## Database
+
+The linked Cloud project is `ksmgeuszgacfmpvgzwer`. Apply future migrations with:
+
+```powershell
+npx supabase db push --linked
+```
+
+The migrations create the schema, RLS policies, consultation RPCs, safe public prescription verification, Realtime publication entries, and medicine catalog seed rows. The `seed.sql` file can also be run repeatedly in the Supabase SQL Editor.
+
+## First administrator
+
+Public registration creates only Pending patient or doctor accounts. Create an account with the intended administrator email, confirm it, then promote that account in the Supabase SQL Editor after verifying the exact email:
+
+```sql
+update public.profiles
+set role = 'admin', status = 'Active'
+where email = 'your-admin-email@example.com';
+```
+
+Do not expose database passwords, access tokens, or service-role keys. Administrators approve patient and doctor accounts from the admin page; patients must be Verified and doctors Approved before booking or publishing slots.
+
+## Current limits
+
+- The publishable key is public by design. RLS and database-side transition functions enforce account and appointment access.
+- Existing browser-only demo records are not imported into Supabase; the former demo logins are not cloud accounts.
+- The app records report filenames and appointment attachment names; it does not upload the actual files to Supabase Storage.
+- The consultation room currently provides status and chat UI, not live audio/video transport.
+- Medicine reminders run only while the site is open in a browser.
+- Do not use real patient information until the full deployment, account-verification process, document storage, and production security controls have been independently reviewed.

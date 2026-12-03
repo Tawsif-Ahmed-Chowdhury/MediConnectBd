@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>e-Prescription & Public Verification | MediConnect BD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <style>
+    .qr-box {
+      width: 92px;
+      height: 92px;
+      border: 2px solid var(--text-main);
+      border-radius: 8px;
+      padding: 6px;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 2px;
+      background: #FFFFFF;
+    }
+    .qr-cell {
+      background: #0F172A;
+    }
+    .qr-cell.w {
+      background: #FFFFFF;
+    }
+  </style>
+</head>
+<body>
+  <header id="app-navbar" class="navbar"></header>
+
+  <main class="container">
+    <div class="grid-2" style="align-items:start;">
+      <!-- Left Column: Patient e-Prescription View & PDF Download (Authenticated) -->
+      <section class="card" id="patient-rx-panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+          <span class="badge badge-neutral">My Prescriptions (Private View)</span>
+          <select id="rx-selector" class="form-control no-print" style="width:auto; padding:0.35rem 0.65rem; font-size:0.83rem;" onchange="selectPrescription(this.value)"></select>
+        </div>
+
+        <div id="rx-document-view"></div>
+      </section>
+
+      <!-- Right Column: Public Pharmacy QR Verification Portal (Unauthenticated U-4) -->
+      <section class="card no-print">
+        <h2 style="font-size:1.3rem; font-weight:700; margin-bottom:0.25rem;">Public Prescription Verification</h2>
+        <p style="color:var(--text-secondary); font-size:0.875rem; margin-bottom:1.25rem;">
+          For pharmacies &amp; third parties to verify authenticity via QR scan or verification code.
+        </p>
+
+        <form onsubmit="verifyPublicRx(event)">
+          <div class="form-group">
+            <label class="form-label" for="verify-input">Prescription Number &amp; Verification Code *</label>
+            <input type="text" id="verify-input" class="form-control" placeholder="e.g., RX-2026-0308 / CODE-8841" required />
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block" style="padding:0.7rem;">Verify Authenticity</button>
+        </form>
+
+        <!-- Verification Result Box (Matches High-Fidelity Page 6) -->
+        <div id="verify-result-box" style="margin-top:1.25rem;"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer id="app-footer" class="footer"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/cloud-store.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    let allPrescriptions = [];
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      await Store.ready;
+      App.initNavigation('verify');
+      App.renderFooter();
+
+      const user = Store.getSession();
+      const paramRx = App.getQueryParam('rx');
+      const paramCode = App.getQueryParam('code');
+
+      if (paramRx && paramCode) {
+        document.getElementById('verify-input').value = `${paramRx} / ${paramCode}`;
+      }
+
+      refreshPrescriptionPage(paramRx);
+      runPublicVerification();
+    });
+
+    function refreshPrescriptionPage(preferredRx) {
+      allPrescriptions = Store.getDB().prescriptions;
+      const user = Store.getSession();
+      const selector = document.getElementById('rx-selector');
+      const selectedRx = preferredRx || selector.value || (allPrescriptions[0] && allPrescriptions[0].rxNo);
+      selector.innerHTML = allPrescriptions.map(p => `
+        <option value="${escapeVerifyHtml(p.rxNo)}">${escapeVerifyHtml(p.rxNo)} (${escapeVerifyHtml(p.status)} v${Number(p.version)})</option>
+      `).join('');
+      if (selectedRx && allPrescriptions.some(prescription => prescription.rxNo === selectedRx)) {
+        selector.value = selectedRx;
+        renderPrivateRx(selectedRx, user);
+      } else {
+        document.getElementById('rx-document-view').textContent = 'No prescription is available to this account.';
+      }
+    }
+
+    function selectPrescription(rxNo) {
+      const user = Store.getSession();
+      renderPrivateRx(rxNo, user);
+    }
+
+    function renderPrivateRx(rxNo, user) {
+      const rx = allPrescriptions.find(p => p.rxNo === rxNo);
+      const container = document.getElementById('rx-document-view');
+      if (!rx) return;
+      const esc = escapeVerifyHtml;
+
+      // Privacy Guard: Unauthenticated visitors cannot see private diagnosis/patient details unless logged in
+      const canSeePrivate = user && (
+        (user.role === 'patient' && rx.patientId === user.id) ||
+        (user.role === 'doctor' && rx.doctorId === user.id) ||
+        user.role === 'admin'
+      );
+
+      if (!canSeePrivate) {
+        container.innerHTML = `
+          <div style="background:#F8FAFC; border:1px solid var(--border-color); border-radius:var(--radius-md); padding:1.5rem; text-align:center;">
+            <div style="font-size:1.5rem; margin-bottom:0.5rem;">🔒</div>
+            <h3 style="font-size:1.05rem; margin-bottom:0.4rem;">Private Medical Record Protected</h3>
+            <p style="font-size:0.875rem; color:var(--text-secondary); margin-bottom:1rem;">
+              Log in as the Patient or Treating Doctor to view full diagnosis, prescribed medicines, and download the official e-Prescription PDF. Pharmacies can verify authenticity on the right without exposing private patient data.
+            </p>
+            <a href="login.html?redirect=verify.html" class="btn btn-primary btn-sm">Log In to View My Prescriptions</a>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = `
+        <div style="border:1px solid var(--border-color); border-radius:var(--radius-md); padding:1.25rem; background:#FFFFFF;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; border-bottom:1px solid var(--border-color); padding-bottom:0.9rem; margin-bottom:0.9rem;">
+            <div>
+              <h2 style="font-size:1.2rem; font-weight:700; color:var(--primary);">e-Prescription #${esc(rx.rxNo)}</h2>
+              <div style="font-size:0.875rem; font-weight:600; margin-top:0.2rem;">${esc(rx.doctorName)} • BMDC ${esc(rx.bmdcNo)}</div>
+              <div style="font-size:0.83rem; color:var(--text-secondary); margin-top:0.2rem;">
+                Patient: <strong>${esc(rx.patientName)}</strong> (${esc(rx.patientAgeGender)}) • Issued: ${esc(rx.issuedAt)}
+              </div>
+            </div>
+            <!-- Deterministic QR Graphic -->
+            <div class="qr-box" title="Verification Code: ${esc(rx.verificationCode)}">
+              ${Array.from({ length: 25 }).map((_, i) => `<div class="qr-cell ${(i * 7 + rx.rxNo.charCodeAt(rx.rxNo.length - 1)) % 3 === 0 ? 'w' : ''}"></div>`).join('')}
+            </div>
+          </div>
+
+          <div style="margin-bottom:0.85rem;">
+            <div style="font-size:0.78rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Diagnosis</div>
+            <div style="font-weight:600; font-size:0.925rem;">${esc(rx.diagnosis)}</div>
+          </div>
+
+          <div style="margin-bottom:0.9rem;">
+            <div style="font-size:0.78rem; color:var(--text-muted); text-transform:uppercase; font-weight:700; margin-bottom:0.4rem;">Rx Medicines</div>
+            ${rx.medicines.map((m, i) => `
+              <div style="padding:0.45rem 0; border-bottom:1px dashed var(--border-color); font-size:0.9rem;">
+                <strong>${i + 1}. ${esc(m.name)}</strong> — ${esc(m.dosage)} (${esc(m.instruction)}) — ${esc(m.duration)}
+              </div>
+            `).join('')}
+          </div>
+
+          <div style="margin-bottom:1rem; font-size:0.875rem; color:var(--text-secondary);">
+            <strong>Advice:</strong> ${esc(rx.advice)}
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; background:#F8FAFC; padding:0.65rem 0.85rem; border-radius:var(--radius-sm); font-size:0.8rem; color:var(--text-secondary);">
+            <span>Status: <strong>Read-Only (Version ${Number(rx.version)})</strong> • Digitally Signed</span>
+            <span>Code: <strong>${esc(rx.verificationCode)}</strong></span>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-soft btn-block no-print" style="margin-top:1rem;" onclick="window.print()">
+          📄 Download / Print Prescription PDF
+        </button>
+      `;
+    }
+
+    function verifyPublicRx(e) {
+      e.preventDefault();
+      runPublicVerification();
+    }
+
+    async function runPublicVerification() {
+      const raw = document.getElementById('verify-input').value.trim().toUpperCase();
+      const parts = raw.split('/').map(s => s.trim());
+      const rxNo = parts[0] || '';
+      const code = parts[1] || '';
+
+      const box = document.getElementById('verify-result-box');
+      if (!rxNo && !code) {
+        box.textContent = 'Enter a prescription number and verification code to check authenticity.';
+        return;
+      }
+      if (!rxNo || !code) {
+        box.textContent = 'Both the prescription number and verification code are required.';
+        return;
+      }
+      box.textContent = 'Checking prescription…';
+      try {
+        const match = await Store.verifyPrescription(rxNo, code);
+        if (!match) {
+          box.innerHTML = `
+            <div style="background:var(--danger-bg); border:1px solid var(--danger-border); color:#991B1B; padding:1rem; border-radius:var(--radius-md); font-size:0.9rem;">
+              <strong>✕ INVALID OR UNRECOGNIZED PRESCRIPTION</strong><br/>
+              No signed MediConnect BD record matches the supplied number and code. Do not dispense controlled or prescription-only items without a valid code.
+            </div>
+          `;
+          return;
+        }
+
+        box.innerHTML = `
+          <div style="background:var(--success-bg); border:1px solid var(--success-border); color:#065F46; padding:1.1rem; border-radius:var(--radius-md); font-size:0.9rem; line-height:1.6;">
+            <div style="font-weight:700; font-size:0.98rem; margin-bottom:0.35rem;">✓ VALID E-PRESCRIPTION</div>
+            <div><strong>Prescription No:</strong> ${escapeVerifyHtml(match.rx_number)} (Version ${Number(match.version)})</div>
+            <div><strong>Doctor:</strong> ${escapeVerifyHtml(match.doctor_name)} (BMDC ${escapeVerifyHtml(match.bmdc_number)})</div>
+            <div><strong>Issue Date:</strong> ${escapeVerifyHtml(Store.formatDate(match.issued_at))} • <strong>Status:</strong> ${escapeVerifyHtml(match.status)}</div>
+            <div style="margin-top:0.55rem; padding-top:0.55rem; border-top:1px solid var(--success-border); font-size:0.82rem;">
+              <strong>Privacy Protected:</strong> Patient identity, diagnosis, medicines, and contact details are hidden on public verification.
+            </div>
+          </div>
+        `;
+      } catch (error) {
+        console.error('Public prescription verification failed:', error);
+        box.textContent = `Verification is unavailable: ${error.message || 'Please try again.'}`;
+      }
+    }
+
+    function escapeVerifyHtml(value) {
+      return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[char]));
+    }
+  </script>
+</body>
+</html>

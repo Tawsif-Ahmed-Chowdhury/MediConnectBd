@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Doctor Schedule & Appointments | MediConnect BD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-navbar" class="navbar"></header>
+
+  <main class="container">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1.5rem;">
+      <div>
+        <h1 style="font-size:1.5rem; font-weight:700;">Doctor Portal — My Schedule &amp; Consultations</h1>
+        <p id="doc-subtitle" style="color:var(--text-secondary); font-size:0.9rem;"></p>
+      </div>
+      <span id="doc-approval-badge" class="badge badge-verified">✓ BMDC Approved</span>
+    </div>
+
+    <div class="grid-2" style="align-items:start;">
+      <!-- Left: Add & Manage Future Slots (UTC stored, UTC+6 displayed - UC-03) -->
+      <section class="card">
+        <h2 style="font-size:1.15rem; margin-bottom:1rem;">Publish Consultation Slot (UTC+6)</h2>
+        <form onsubmit="addDoctorSlot(event)" style="background:#F8FAFC; padding:1rem; border-radius:var(--radius-md); border:1px solid var(--border-color); margin-bottom:1.25rem;">
+          <div class="grid-2" style="gap:0.75rem;">
+            <div class="form-group">
+              <label class="form-label">Date (Bangladesh Time) *</label>
+              <input type="date" id="slot-date" class="form-control" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Start Time (UTC+6) *</label>
+              <input type="time" id="slot-time" class="form-control" value="18:00" required />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Allowed Consultation Modes *</label>
+            <div style="display:flex; gap:1rem; font-size:0.875rem;">
+              <label><input type="checkbox" value="Video Call" class="slot-mode-cb" checked /> Video</label>
+              <label><input type="checkbox" value="Audio Call" class="slot-mode-cb" checked /> Audio</label>
+              <label><input type="checkbox" value="Text Chat" class="slot-mode-cb" checked /> Text Chat</label>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block">+ Publish Availability Slot</button>
+        </form>
+
+        <h3 style="font-size:1rem; margin-bottom:0.65rem;">Published Slots (UTC Stored → UTC+6 Displayed)</h3>
+        <div id="doctor-slots-list" style="display:flex; flex-direction:column; gap:0.55rem;"></div>
+      </section>
+
+      <!-- Right: Assigned Patient Consultations -->
+      <section class="card">
+        <h2 style="font-size:1.15rem; margin-bottom:1rem;">Assigned Patient Consultations</h2>
+        <div id="doctor-appointments-list" style="display:flex; flex-direction:column; gap:0.85rem;"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer id="app-footer" class="footer"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/cloud-store.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    let doctorUser = null;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      await Store.ready;
+      doctorUser = App.requireAuth(['doctor']);
+      if (!doctorUser) return;
+
+      App.initNavigation('schedule');
+      App.renderFooter();
+
+      document.getElementById('doc-subtitle').textContent =
+        `${doctorUser.fullName} • BMDC Reg: ${doctorUser.bmdcNo} • Fee: BDT ${doctorUser.feeBDT}`;
+      document.getElementById('doc-approval-badge').textContent = `Status: ${doctorUser.status}`;
+      const today = new Date();
+      const localDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      document.getElementById('slot-date').min = localDate;
+      document.getElementById('slot-date').value = localDate;
+
+      renderSlots();
+      renderDoctorAppointments();
+    });
+
+    async function addDoctorSlot(e) {
+      e.preventDefault();
+      if (doctorUser.status !== 'Approved') {
+        App.toast('Only BMDC-Approved doctors can publish public slots (BR-01).', 'error');
+        return;
+      }
+
+      const dateVal = document.getElementById('slot-date').value;
+      const timeVal = document.getElementById('slot-time').value;
+      const modes = Array.from(document.querySelectorAll('.slot-mode-cb:checked')).map(cb => cb.value);
+
+      if (modes.length === 0) {
+        App.toast('Select at least one consultation mode.', 'error');
+        return;
+      }
+
+      const startISO = `${dateVal}T${timeVal}:00+06:00`;
+      if (new Date(startISO).getTime() <= Date.now()) {
+        App.toast('Publish a future consultation time.', 'error');
+        return;
+      }
+      const db = Store.getDB();
+
+      // UC-03 AF1: Prevent overlapping duplicate slots
+      const conflict = db.slots.some(s => s.doctorId === doctorUser.id && s.startTimeISO === startISO);
+      if (conflict) {
+        App.toast('Slot conflict: You already have a published slot at this exact time (UC-03 AF1).', 'error');
+        return;
+      }
+
+      const [hh, mm] = timeVal.split(':');
+      const hour12 = ((Number(hh) + 11) % 12) + 1;
+      const ampm = Number(hh) >= 12 ? 'PM' : 'AM';
+      const label = `${dateVal}, ${hour12}:${mm} ${ampm}`;
+
+      db.slots.push({
+        id: Store.createId(),
+        doctorId: doctorUser.id,
+        label,
+        startTimeISO: startISO,
+        modes,
+        isBooked: false
+      });
+
+      if (!await Store.saveDB(db)) return;
+      renderSlots();
+      App.toast(`Published slot: ${label} (UTC+6)`, 'success');
+    }
+
+    async function deleteSlot(slotId) {
+      const db = Store.getDB();
+      const slot = db.slots.find(s => s.id === slotId);
+      if (!slot) return;
+
+      // UC-03 AF1: Protect booked slots from deletion
+      if (slot.isBooked) {
+        alert('Cannot delete a booked slot (UC-03 AF1). Please cancel the patient appointment first.');
+        return;
+      }
+
+      db.slots = db.slots.filter(s => s.id !== slotId);
+      if (!await Store.saveDB(db)) return;
+      renderSlots();
+      App.toast('Unbooked slot removed.', 'default');
+    }
+
+    function renderSlots() {
+      const db = Store.getDB();
+      const slots = db.slots.filter(s => s.doctorId === doctorUser.id);
+      const container = document.getElementById('doctor-slots-list');
+      const esc = App.escapeHtml;
+
+      if (slots.length === 0) {
+        container.innerHTML = '<div style="color:var(--text-muted); font-size:0.875rem;">No future slots published.</div>';
+        return;
+      }
+
+      container.innerHTML = slots.map(s => `
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:0.65rem 0.85rem; border:1px solid var(--border-color); border-radius:var(--radius-md); background:#FFFFFF;">
+          <div>
+            <strong>${esc(s.label)}</strong>
+            <div style="font-size:0.78rem; color:var(--text-muted);">UTC: ${esc(new Date(s.startTimeISO).toISOString())} • ${esc(s.modes.join(', '))}</div>
+          </div>
+          <div style="display:flex; gap:0.5rem; align-items:center;">
+            <span class="badge ${s.isBooked ? 'badge-warning' : 'badge-verified'}">${s.isBooked ? 'Held / Booked' : 'Open'}</span>
+            <button type="button" class="btn btn-outline btn-sm" onclick="deleteSlot('${s.id}')">Delete</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderDoctorAppointments() {
+      const db = Store.getDB();
+      const appts = db.appointments.filter(a => a.doctorId === doctorUser.id);
+      const container = document.getElementById('doctor-appointments-list');
+      const esc = App.escapeHtml;
+
+      if (appts.length === 0) {
+        container.innerHTML = '<div style="color:var(--text-muted); font-size:0.875rem;">No patient consultations scheduled.</div>';
+        return;
+      }
+
+      container.innerHTML = appts.map(a => {
+        const pat = db.users.find(u => u.id === a.patientId);
+        const requestPending = a.status === 'Requested';
+        const canOpenRoom = ['Confirmed', 'InProgress', 'Awaiting Prescription'].includes(a.status);
+        return `
+          <div style="border:1px solid var(--border-color); border-radius:var(--radius-md); padding:1rem; background:#F8FAFC;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.4rem;">
+              <div>
+                <strong>${esc(pat ? pat.fullName : 'Patient')}</strong> <span style="color:var(--text-muted); font-size:0.82rem;">(#${esc(a.id)})</span>
+                <div style="font-size:0.83rem; color:var(--text-secondary);">${esc(a.slotLabel)} • ${esc(a.mode)}</div>
+              </div>
+              <span class="badge ${requestPending ? 'badge-warning' : a.status === 'Rejected' ? 'badge-danger' : 'badge-verified'}">${esc(a.status)}</span>
+            </div>
+            <div style="font-size:0.85rem; color:var(--text-secondary); margin-bottom:0.75rem;">
+              Chief Complaint: ${esc(a.reason)}
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              ${requestPending ? `
+                <button type="button" class="btn btn-primary btn-sm" onclick="decideAppointment('${a.id}', true)">Accept &amp; Hold Time</button>
+                <button type="button" class="btn btn-danger-outline btn-sm" onclick="decideAppointment('${a.id}', false)">Reject Request</button>
+              ` : canOpenRoom ? `
+                <a href="consult.html?id=${a.id}" class="btn btn-primary btn-sm">${a.status === 'Confirmed' ? 'Open Waiting Room' : a.status === 'InProgress' ? 'Continue Consultation' : 'Submit Prescription'}</a>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function decideAppointment(apptId, accept) {
+      const db = Store.getDB();
+      const appt = db.appointments.find(a =>
+        a.id === apptId && a.doctorId === doctorUser.id && a.status === 'Requested'
+      );
+      if (!appt) {
+        App.toast('This booking request is no longer pending.', 'error');
+        renderDoctorAppointments();
+        return;
+      }
+
+      let rejectionReason = '';
+      if (!accept) {
+        rejectionReason = prompt('Optional reason for rejecting this booking request:') || '';
+      }
+
+      appt.status = accept ? 'Confirmed' : 'Rejected';
+      appt.decisionAt = new Date().toISOString();
+      if (rejectionReason) appt.decisionReason = rejectionReason;
+      if (!accept) {
+        const slot = db.slots.find(s => s.id === appt.slotId);
+        if (slot) slot.isBooked = false;
+      }
+      if (!await Store.saveDB(db)) return;
+      await Store.addAuditLog(
+        `${doctorUser.fullName} (${doctorUser.id})`,
+        accept ? 'ACCEPT_APPOINTMENT_REQUEST' : 'REJECT_APPOINTMENT_REQUEST',
+        `Appt #${appt.id}`,
+        accept ? `Accepted request and held ${appt.slotLabel}.` : `Rejected booking request.${rejectionReason ? ' Reason: ' + rejectionReason : ''}`
+      );
+      renderDoctorAppointments();
+      renderSlots();
+      App.toast(accept ? `Request accepted. ${appt.slotLabel} is held for this patient.` : 'Booking request rejected and time released.', accept ? 'success' : 'default');
+    }
+  </script>
+</body>
+</html>

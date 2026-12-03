@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Online Consultation Room | MediConnect BD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-navbar" class="navbar"></header>
+
+  <div style="background:#FFFFFF; border-bottom:1px solid var(--border-color); padding:0.65rem 1.5rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+    <span class="badge badge-warning">Demo consultation room • live audio/video is not connected</span>
+    <div style="display:flex; gap:0.6rem; align-items:center;">
+      <span id="room-status" class="badge badge-neutral">Loading appointment status…</span>
+      <button type="button" class="btn btn-danger-outline btn-sm" onclick="triggerEmergencyEscalation()">Advise Emergency (999)</button>
+    </div>
+  </div>
+
+  <main class="container">
+    <div id="emergency-alert-box" class="emergency-banner" style="display:none; margin-bottom:1.25rem; border-radius:var(--radius-md); font-size:0.95rem;">
+      🚨 <strong>EMERGENCY ESCALATION ACTIVE:</strong> Call <strong>999</strong> or proceed to the nearest hospital emergency department immediately!
+    </div>
+
+    <div class="consult-grid">
+      <div>
+        <div id="video-stage" class="video-stage">
+          <div id="stage-avatar" class="video-avatar-ring">MC</div>
+          <h2 id="stage-title" style="font-size:1.25rem; font-weight:700; margin-bottom:0.3rem;">Consultation not started</h2>
+          <p id="stage-subtitle" style="color:#94A3B8; font-size:0.875rem;">Your consultation status will appear here.</p>
+        </div>
+
+        <div style="display:flex; gap:0.65rem; margin-top:0.85rem; flex-wrap:wrap;">
+          <button type="button" id="btn-start-call" class="btn btn-primary" onclick="startConsultation()" style="display:none;">Start Consultation</button>
+          <button type="button" id="btn-join-call" class="btn btn-primary" onclick="joinConsultation()" style="display:none;">Join Call</button>
+          <button type="button" id="btn-end-call" class="btn btn-danger-outline" onclick="endConsultation()" style="display:none;">End Call</button>
+        </div>
+
+        <div id="doctor-notes-card" class="card" style="margin-top:1.25rem; display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.6rem;">
+            <h3 style="font-size:1rem;">Doctor Clinical Notes (Private EHR)</h3>
+            <button type="button" class="btn btn-soft btn-sm" onclick="saveClinicalNotes()">Save Notes</button>
+          </div>
+          <textarea id="clinical-notes-input" class="form-control" rows="3" placeholder="Record clinical observations, vitals reported, and provisional diagnosis..."></textarea>
+        </div>
+
+        <div id="consult-prescription-card" class="card" style="margin-top:1.25rem; display:none;">
+          <h3 style="font-size:1rem; margin-bottom:0.75rem;">Prescription — same consultation page</h3>
+          <p id="prescription-state-note" style="font-size:0.85rem; color:var(--text-secondary); margin-bottom:0.75rem;"></p>
+          <form id="consult-rx-form" onsubmit="submitConsultPrescription(event)">
+            <div class="form-group">
+              <label class="form-label" for="rx-diagnosis">Diagnosis *</label>
+              <input id="rx-diagnosis" class="form-control" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="rx-medicine">Medicine *</label>
+              <select id="rx-medicine" class="form-control"></select>
+            </div>
+            <div class="grid-2" style="gap:0.65rem;">
+              <div class="form-group">
+                <label class="form-label" for="rx-dosage">Dosage *</label>
+                <input id="rx-dosage" class="form-control" placeholder="e.g. 1+0+1" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="rx-duration">Duration *</label>
+                <input id="rx-duration" class="form-control" placeholder="e.g. 5 days" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="rx-instruction">Instructions</label>
+              <select id="rx-instruction" class="form-control">
+                <option>After meal</option><option>Before meal</option><option>At bedtime</option>
+              </select>
+            </div>
+            <button type="button" class="btn btn-soft btn-sm" onclick="addConsultMedicine()">Add medicine</button>
+            <div id="consult-rx-medicines" style="display:flex; flex-direction:column; gap:0.5rem; margin:0.75rem 0;"></div>
+            <div id="consult-allergy-override" class="form-group" style="display:none;">
+              <label class="form-label" for="rx-override-reason">Allergy override justification *</label>
+              <input id="rx-override-reason" class="form-control" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="rx-advice">Clinical advice &amp; follow-up *</label>
+              <textarea id="rx-advice" class="form-control" rows="3" required></textarea>
+            </div>
+            <button id="submit-rx-button" type="submit" class="btn btn-primary btn-block">Submit signed prescription</button>
+          </form>
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:1.1rem;">
+        <div class="card" style="background:var(--primary-light); border-color:var(--primary-border);">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.6rem;">
+            <h3 style="font-size:1rem; color:var(--primary);">Patient Health Profile (Audit Logged)</h3>
+            <span class="badge badge-verified" style="background:#fff;">Appointment scoped</span>
+          </div>
+          <div id="patient-health-summary" style="font-size:0.9rem; line-height:1.65;"></div>
+        </div>
+
+        <div class="card" style="flex:1; display:flex; flex-direction:column;">
+          <h3 style="font-size:1rem; margin-bottom:0.75rem;">Private Consultation Chat</h3>
+          <div id="chat-messages" class="chat-box"></div>
+          <form onsubmit="sendChatMessage(event)" style="display:flex; gap:0.5rem;">
+            <input type="text" id="chat-input" class="form-control" placeholder="Type a message..." required />
+            <button type="submit" class="btn btn-primary">Send</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer id="app-footer" class="footer"></footer>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/cloud-store.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/consult.js"></script>
+</body>
+</html>

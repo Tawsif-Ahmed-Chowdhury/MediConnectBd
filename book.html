@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Book Consultation Slot | MediConnect BD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-navbar" class="navbar"></header>
+
+  <div class="emergency-banner">
+    <span>🚨 <strong>Emergency Disclaimer (BR-06):</strong> MediConnect BD is not for life-threatening emergencies. Call <strong>999</strong> or visit the nearest hospital.</span>
+  </div>
+
+  <main class="container">
+    <div style="margin-bottom:1.1rem;">
+      <a href="index.html" style="font-size:0.925rem;">← Back to Doctor Search</a>
+    </div>
+
+    <div class="grid-sidebar">
+      <!-- Left Column: Verified Doctor Summary Card -->
+      <aside id="doctor-summary-card" class="card"></aside>
+
+      <!-- Right Column: Interactive Booking Form (Matches High-Fidelity Page 3) -->
+      <section class="card">
+        <h2 style="font-size:1.3rem; margin-bottom:1.25rem;">Book Consultation Slot</h2>
+
+        <form id="booking-form" onsubmit="confirmBooking(event)">
+          <!-- 1. Consultation Mode -->
+          <div class="form-group">
+            <label class="form-label">1. Consultation Mode *</label>
+            <div id="mode-pills" class="slot-pills"></div>
+          </div>
+
+          <!-- 2. Available Time Slot (Bangladesh Time, UTC+6) -->
+          <div class="form-group">
+            <label class="form-label">2. Available Time Slot (Bangladesh Time, UTC+6) *</label>
+            <div id="time-slot-pills" class="slot-pills"></div>
+            <div id="slot-error" class="field-error">Please select an available time slot.</div>
+          </div>
+
+          <!-- 3. Reason / Symptoms -->
+          <div class="form-group">
+            <label class="form-label" for="booking-reason">3. Reason / Symptoms *</label>
+            <textarea id="booking-reason" class="form-control" rows="3" placeholder="Describe your symptoms, duration, and any current fever or pain..." required>Mild fever and dry cough for 3 days; no breathing difficulty.</textarea>
+          </div>
+
+          <!-- 4. Add report references; file bytes are not uploaded. -->
+          <div class="form-group">
+            <label class="form-label">4. Add Past Lab Report References (file name only; file is not uploaded)</label>
+            <div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center;">
+              <label class="btn btn-soft btn-sm" style="cursor:pointer;">
+                + Attach Report File
+                <input type="file" id="report-upload" accept=".pdf,.jpg,.jpeg,.png" style="display:none;" onchange="handleReportAttach(event)" />
+              </label>
+              <span id="attachment-count" style="font-size:0.825rem; color:var(--text-secondary);">0/5 attached</span>
+            </div>
+            <div id="attached-files-list" style="display:flex; flex-wrap:wrap; gap:0.5rem; margin-top:0.65rem;"></div>
+          </div>
+
+          <!-- Cancellation Rule Notice (BR-04) -->
+          <div style="background:#F8FAFC; border:1px solid var(--border-color); border-radius:var(--radius-md); padding:0.75rem 0.95rem; font-size:0.85rem; color:var(--text-secondary); margin:1.25rem 0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+            <span><strong>Cancellation Rule (BR-04):</strong> Free reschedule or cancel more than 2 hours before start.</span>
+            <button type="submit" class="btn btn-primary" style="padding:0.7rem 1.4rem;">Send Booking Request</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <footer id="app-footer" class="footer"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/cloud-store.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    let currentDoctor = null;
+    let selectedMode = 'Video Call';
+    let selectedSlotId = null;
+    let attachedReports = [];
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      await Store.ready;
+      App.initNavigation('doctors');
+      App.renderFooter();
+
+      const db = Store.getDB();
+      const docId = App.getQueryParam('doctorId');
+      currentDoctor = db.users.find(u => u.id === docId && u.role === 'doctor' && u.status === 'Approved');
+
+      if (!currentDoctor) {
+        alert('Doctor not found or not BMDC-approved.');
+        window.location.href = 'index.html';
+        return;
+      }
+
+      // Pre-populate patient existing lab report if logged in
+      const user = Store.getSession();
+      if (user && user.role === 'patient' && db.healthProfiles[user.id]?.reports?.length) {
+        attachedReports = [db.healthProfiles[user.id].reports[0].name];
+      }
+
+      renderDoctorSidebar();
+      renderBookingControls();
+      renderAttachedFiles();
+    });
+
+    function renderDoctorSidebar() {
+      const box = document.getElementById('doctor-summary-card');
+      const esc = App.escapeHtml;
+      box.innerHTML = `
+        <div style="display:flex; flex-direction:column; align-items:center; text-align:center;">
+          <div class="avatar-circle avatar-lg" style="margin-bottom:0.85rem;">${esc(currentDoctor.initials)}</div>
+          <span class="badge badge-verified" style="margin-bottom:0.5rem;">✓ Verified by MediConnect BD</span>
+          <h1 style="font-size:1.3rem; font-weight:700;">${esc(currentDoctor.fullName)}</h1>
+          <div style="color:var(--primary); font-weight:600; font-size:0.92rem; margin-top:0.2rem;">${esc(currentDoctor.degrees)}</div>
+          <div style="color:var(--text-secondary); font-size:0.85rem; margin-top:0.35rem;">
+            BMDC Reg: <strong>${esc(currentDoctor.bmdcNo)}</strong> • ${esc(currentDoctor.experienceYears)} Years Experience
+          </div>
+          <div style="color:var(--text-muted); font-size:0.85rem; margin-top:0.2rem;">
+            Languages: ${esc((currentDoctor.languages || []).join(', '))}
+          </div>
+        </div>
+
+        <hr style="border:none; border-top:1px solid var(--border-color); margin:1.15rem 0;" />
+
+        <p style="font-size:0.875rem; color:var(--text-secondary); margin-bottom:1.1rem;">${esc(currentDoctor.bio)}</p>
+
+        <div style="background:var(--primary-light); border:1px solid var(--primary-border); border-radius:var(--radius-md); padding:0.85rem; text-align:center;">
+          <div style="font-size:0.8rem; color:var(--primary); font-weight:600;">Consultation Fee (v1.0 Recorded Only)</div>
+          <div style="font-size:1.35rem; font-weight:800; color:var(--text-main);">BDT ${Number(currentDoctor.feeBDT).toLocaleString()}</div>
+        </div>
+      `;
+    }
+
+    function renderBookingControls() {
+      const db = Store.getDB();
+      const modes = currentDoctor.modes || ['Video Call', 'Audio Call', 'Text Chat'];
+      const esc = App.escapeHtml;
+      if (!modes.includes(selectedMode)) selectedMode = modes[0];
+
+      const modeContainer = document.getElementById('mode-pills');
+      modeContainer.innerHTML = modes.map(m => `
+        <button type="button" class="slot-pill ${m === selectedMode ? 'selected' : ''}" onclick="selectMode(decodeURIComponent('${encodeURIComponent(m)}'), this)">${esc(m)}</button>
+      `).join('');
+
+      const slots = db.slots.filter(s =>
+        s.doctorId === currentDoctor.id && new Date(s.startTimeISO).getTime() > Date.now()
+      );
+      const currentSelection = slots.find(s => s.id === selectedSlotId && !s.isBooked && s.modes.includes(selectedMode));
+      const firstFree = slots.find(s => !s.isBooked && s.modes.includes(selectedMode));
+      selectedSlotId = currentSelection ? currentSelection.id : firstFree ? firstFree.id : null;
+
+      const slotContainer = document.getElementById('time-slot-pills');
+      const matchingSlots = slots.filter(s => s.modes.includes(selectedMode));
+      if (matchingSlots.length === 0) {
+        slotContainer.innerHTML = '<span style="color:var(--text-muted); font-size:0.875rem;">No future slots are available for this consultation mode.</span>';
+        return;
+      }
+
+      slotContainer.innerHTML = matchingSlots.map(s => `
+        <button
+          type="button"
+          class="slot-pill ${s.isBooked ? 'booked' : ''} ${s.id === selectedSlotId ? 'selected' : ''}"
+          ${s.isBooked ? 'disabled' : ''}
+          onclick="selectSlot('${s.id}', this)"
+        >
+          ${esc(s.label)} ${s.isBooked ? '(Booked)' : ''}
+        </button>
+      `).join('');
+    }
+
+    function selectMode(mode) {
+      selectedMode = mode;
+      selectedSlotId = null;
+      renderBookingControls();
+    }
+
+    function selectSlot(slotId, btn) {
+      selectedSlotId = slotId;
+      document.getElementById('slot-error').classList.remove('visible');
+      document.querySelectorAll('#time-slot-pills .slot-pill').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+    }
+
+    function handleReportAttach(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (attachedReports.length >= 5) {
+        App.toast('Maximum 5 lab reports allowed per appointment (FR-04).', 'error');
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        App.toast('File exceeds 5 MB maximum limit.', 'error');
+        return;
+      }
+      attachedReports.push(file.name);
+      renderAttachedFiles();
+      e.target.value = '';
+    }
+
+    function removeAttachment(idx) {
+      attachedReports.splice(idx, 1);
+      renderAttachedFiles();
+    }
+
+    function renderAttachedFiles() {
+      document.getElementById('attachment-count').textContent = `(${attachedReports.length}/5 attached)`;
+      const list = document.getElementById('attached-files-list');
+      list.innerHTML = attachedReports.map((name, i) => `
+        <span class="badge badge-verified" style="padding:0.35rem 0.65rem;">
+          📎 ${App.escapeHtml(name)}
+          <button type="button" onclick="removeAttachment(${i})" style="background:none; border:none; color:inherit; font-weight:700; cursor:pointer; margin-left:0.3rem;">×</button>
+        </span>
+      `).join('');
+    }
+
+    async function confirmBooking(e) {
+      e.preventDefault();
+      const user = App.requireAuth(['patient']);
+      if (!user) return;
+
+      if (user.status !== 'Verified') {
+        App.toast('Only Verified Patients can book appointments (BR-02). Please await Admin verification.', 'error');
+        return;
+      }
+
+      if (!selectedSlotId) {
+        document.getElementById('slot-error').classList.add('visible');
+        return;
+      }
+
+      const db = Store.getDB();
+      // Atomic slot lock check (NFR-05)
+      const slot = db.slots.find(s => s.id === selectedSlotId);
+      if (!slot || slot.isBooked || !slot.modes.includes(selectedMode) || new Date(slot.startTimeISO).getTime() <= Date.now()) {
+        App.toast('Selected slot was just booked by another user. Please pick another slot.', 'error');
+        renderBookingControls();
+        return;
+      }
+
+      slot.isBooked = true;
+      const apptId = Store.createId();
+      const newAppt = {
+        id: apptId,
+        patientId: user.id,
+        doctorId: currentDoctor.id,
+        slotId: slot.id,
+        slotLabel: slot.label,
+        startTimeISO: slot.startTimeISO,
+        mode: selectedMode,
+        reason: document.getElementById('booking-reason').value.trim(),
+        attachedReports: [...attachedReports],
+        status: 'Requested',
+        clinicalNotes: '',
+        chat: [
+          {
+            sender: 'patient',
+            name: user.fullName.split(' ')[0],
+            text: `Hello Doctor, I have booked for: ${document.getElementById('booking-reason').value.trim()}`,
+            time: 'Just now'
+          }
+        ]
+      };
+
+      db.appointments.unshift(newAppt);
+      if (!await Store.saveDB(db)) return;
+      await Store.addAuditLog(
+        `${user.fullName} (${user.id})`,
+        'BOOK_APPOINTMENT',
+        `Appt #${apptId} with ${currentDoctor.fullName}`,
+        `Booking request submitted for ${slot.label} (${selectedMode}); time held pending doctor decision.`
+      );
+
+      App.toast(`Request sent (#${apptId}). The doctor must accept it before the consultation is confirmed.`, 'success');
+      setTimeout(() => {
+        window.location.href = 'profile.html';
+      }, 1100);
+    }
+  </script>
+</body>
+</html>

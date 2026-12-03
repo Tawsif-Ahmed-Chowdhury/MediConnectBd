@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Medicine Corner | MediConnect BD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-navbar" class="navbar"></header>
+
+  <main class="container">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1.25rem;">
+      <div>
+        <h1 style="font-size:1.5rem; font-weight:700;">Medicine Corner</h1>
+        <p style="color:var(--text-secondary); font-size:0.9rem;">Track your medicines, doses, reminders, and remaining stock.</p>
+      </div>
+      <button id="notification-permission" type="button" class="btn btn-primary" onclick="enableMedicineNotifications()">Enable Reminders</button>
+    </div>
+
+    <div class="card" style="background:var(--info-bg); border-color:#BAE6FD; margin-bottom:1.25rem;">
+      <strong>Reminder note</strong>
+      <div style="font-size:0.875rem; color:var(--text-secondary); margin-top:0.25rem;">
+        Reminders are scheduled 15 minutes before each saved intake time (Bangladesh time). Keep MediConnect open for reminders in this demo; allow browser notifications to receive them while using another page. Closing the browser stops reminders.         Medicines from MediConnect prescriptions are added automatically. Confirm intake times and update current stock before dose tracking starts.
+      </div>
+    </div>
+
+    <div id="medicine-alerts" aria-live="polite" style="display:flex; flex-direction:column; gap:0.6rem; margin-bottom:1.25rem;"></div>
+
+    <section class="card external-prescription-import" style="margin-bottom:1.25rem;">
+      <h2 style="font-size:1.15rem; margin-bottom:0.4rem;">Import an outside prescription</h2>
+      <p class="external-prescription-intro">Upload a clear prescription photo to extract readable text and suggest likely medicine lines. Review every result before adding it.</p>
+      <label class="form-label" for="external-prescription-image">Prescription image (JPEG, PNG, or WebP; up to 10 MB)</label>
+      <input id="external-prescription-image" class="form-control" type="file" accept="image/jpeg,image/png,image/webp" />
+      <div id="external-prescription-preview-wrap" class="external-prescription-preview" hidden>
+        <img id="external-prescription-preview" alt="Selected prescription preview" />
+      </div>
+      <button id="scan-prescription-button" type="button" class="btn btn-primary" onclick="scanExternalPrescription()" disabled>Read prescription</button>
+      <p id="external-prescription-status" class="external-prescription-status" aria-live="polite"></p>
+      <p class="external-prescription-privacy">The image and recognized text are processed in this browser and are not uploaded or saved. The OCR engine and language data are downloaded from external CDNs when you scan. Handwriting recognition can be inaccurate; verify every medicine with the original prescription or your clinician.</p>
+
+      <div id="external-prescription-results" class="external-prescription-results" hidden>
+        <label class="form-label" for="external-prescription-ocr-text">Recognized text (for review)</label>
+        <textarea id="external-prescription-ocr-text" class="form-control" rows="5" readonly></textarea>
+        <h3>Suggested medicine lines</h3>
+        <p class="external-prescription-intro">Likely medicine lines are preselected as suggestions only. Uncheck anything that is not a medicine, edit names and dose instructions, then add the selected records.</p>
+        <div id="external-prescription-candidates" class="external-prescription-candidates"></div>
+        <button id="add-external-prescription-medicines" type="button" class="btn btn-primary" onclick="addSelectedExternalPrescriptionMedicines()" disabled>Add selected medicines</button>
+      </div>
+    </section>
+
+    <section class="card" style="margin-bottom:1.25rem;">
+      <h2 style="font-size:1.15rem; margin-bottom:0.75rem;">Add a medicine</h2>
+      <form id="add-medicine-form" onsubmit="addPatientMedicine(event)">
+        <div class="grid-2" style="gap:0.75rem;">
+          <div class="form-group">
+            <label class="form-label" for="new-med-name">Medicine name *</label>
+            <input id="new-med-name" class="form-control" required maxlength="120" placeholder="Name on the packet" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-med-dosage">Dose instructions</label>
+            <input id="new-med-dosage" class="form-control" maxlength="80" placeholder="e.g. 1+0+1 or 1 tablet" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-med-times">Intake times (24-hour, Bangladesh time) *</label>
+            <input id="new-med-times" class="form-control" required placeholder="e.g. 08:00, 20:00" />
+            <div style="font-size:0.78rem; color:var(--text-muted); margin-top:0.25rem;">Enter one or more times separated by commas.</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-med-stock">Current stock (tablets/doses) *</label>
+            <input id="new-med-stock" class="form-control" type="number" min="0" step="0.5" value="0" required />
+          </div>
+        </div>
+        <div class="grid-2" style="gap:0.75rem;">
+          <div class="form-group">
+            <label class="form-label" for="new-med-instruction">Instructions</label>
+            <select id="new-med-instruction" class="form-control">
+              <option value="">No instruction added</option>
+              <option>After meal</option><option>Before meal</option><option>At bedtime</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-med-duration">Duration (optional)</label>
+            <input id="new-med-duration" class="form-control" maxlength="80" placeholder="e.g. 5 days" />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary">Add to Medicine Corner</button>
+      </form>
+    </section>
+
+    <section>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; margin-bottom:0.75rem;">
+        <h2 style="font-size:1.15rem;">My medicines</h2>
+        <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
+          <span id="medicine-count" class="badge badge-neutral">0 medicines</span>
+          <a href="medicine-report.html" class="btn btn-outline btn-sm no-print">Create Medicine Report</a>
+        </div>
+      </div>
+      <div id="medicine-list" style="display:flex; flex-direction:column; gap:0.85rem;"></div>
+    </section>
+  </main>
+
+  <footer id="app-footer" class="footer"></footer>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/cloud-store.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/medicine-corner.js"></script>
+</body>
+</html>

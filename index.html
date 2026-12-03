@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Find BMDC-Verified Doctors | MediConnect BD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-navbar" class="navbar"></header>
+
+  <div class="emergency-banner">
+    <span>🚨 <strong>Medical Notice:</strong> MediConnect BD is not for emergencies. Call <strong>999</strong> or visit the nearest hospital immediately.</span>
+  </div>
+
+  <main class="container">
+    <!-- Hero & Search Filter Bar -->
+    <section class="hero-box">
+      <h1>Consult BMDC-Verified Doctors Online Across Bangladesh</h1>
+      <p>Request a consultation, meet after the doctor starts the call, and receive a digital e-prescription when care is complete.</p>
+
+      <div class="search-bar-grid">
+        <input type="text" id="filter-keyword" class="form-control" placeholder="Search doctor name, specialty, or symptom..." oninput="renderDoctors()" />
+        <select id="filter-specialty" class="form-control" onchange="renderDoctors()">
+          <option value="">All Specialties</option>
+          <option value="General Medicine">General Medicine</option>
+          <option value="Cardiology">Cardiology</option>
+          <option value="Pediatrics">Pediatrics</option>
+          <option value="Dermatology">Dermatology</option>
+        </select>
+        <select id="filter-fee" class="form-control" onchange="renderDoctors()">
+          <option value="99999">Max Fee: Any</option>
+          <option value="700">Max Fee: BDT 700</option>
+          <option value="800">Max Fee: BDT 800</option>
+          <option value="1000">Max Fee: BDT 1,000</option>
+        </select>
+        <select id="filter-gender" class="form-control" onchange="renderDoctors()">
+          <option value="">Any Gender</option>
+          <option value="Female">Female Doctor</option>
+          <option value="Male">Male Doctor</option>
+        </select>
+        <button class="btn btn-primary" onclick="renderDoctors()">Search</button>
+      </div>
+    </section>
+
+    <!-- Active Appointment Banner if Logged In -->
+    <div id="active-session-banner" style="display:none; margin-bottom:1.5rem;" class="card"></div>
+
+    <!-- Results Header -->
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:0.5rem;">
+      <h2 style="font-size:1.2rem;">Verified Doctors Available Today</h2>
+      <div style="display:flex; gap:0.5rem; align-items:center;">
+        <select id="filter-mode" class="form-control" style="padding:0.4rem 0.7rem; font-size:0.85rem;" onchange="renderDoctors()">
+          <option value="">All Consultation Modes</option>
+          <option value="Video Call">Video Call</option>
+          <option value="Audio Call">Audio Call</option>
+          <option value="Text Chat">Text Chat</option>
+        </select>
+        <span id="doctor-count" class="badge badge-neutral">0 doctors</span>
+      </div>
+    </div>
+
+    <!-- Doctors Grid -->
+    <div id="doctors-grid" class="grid-3"></div>
+
+    <!-- Empty State (UC-02 AF1) -->
+    <div id="empty-state" class="card" style="display:none; text-align:center; padding:3rem 1rem;">
+      <h3 style="margin-bottom:0.5rem;">No doctors match your search</h3>
+      <p style="color:var(--text-secondary); margin-bottom:1.25rem;">Try adjusting your specialty, maximum fee (BDT), or consultation mode filters.</p>
+      <button class="btn btn-outline" onclick="clearFilters()">Clear Filters</button>
+    </div>
+
+  </main>
+
+  <footer id="app-footer" class="footer"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/cloud-store.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', async () => {
+      await Store.ready;
+      // Auto-seed session for quick preview if visiting first time? Keep visitor or logged in user
+      App.initNavigation('doctors');
+      App.renderFooter();
+      renderActiveSessionBanner();
+      renderDoctors();
+    });
+
+    function renderActiveSessionBanner() {
+      const user = Store.getSession();
+      const banner = document.getElementById('active-session-banner');
+      if (!user || user.role !== 'patient') return;
+
+      const db = Store.getDB();
+      const activeAppt = db.appointments.find(a =>
+        a.patientId === user.id && ['Requested', 'Confirmed', 'InProgress', 'Awaiting Prescription'].includes(a.status)
+      );
+      if (!activeAppt) return;
+
+      const doc = db.users.find(u => u.id === activeAppt.doctorId);
+      const esc = App.escapeHtml;
+      banner.style.display = 'flex';
+      banner.style.justifyContent = 'space-between';
+      banner.style.alignItems = 'center';
+      banner.style.flexWrap = 'wrap';
+      banner.style.gap = '1rem';
+      banner.style.borderColor = 'var(--primary-border)';
+      banner.style.background = 'var(--primary-light)';
+
+      banner.innerHTML = `
+        <div>
+          <span class="badge badge-verified" style="background:#fff; margin-bottom:0.35rem;">${esc(activeAppt.status)}</span>
+          <div style="font-weight:700; font-size:1.05rem;">${esc(doc ? doc.fullName : 'Doctor')} • ${esc(activeAppt.slotLabel)}</div>
+          <div style="font-size:0.875rem; color:var(--text-secondary);">Mode: ${esc(activeAppt.mode)} • Reason: ${esc(activeAppt.reason)}</div>
+        </div>
+        <div style="display:flex; gap:0.6rem;">
+          ${activeAppt.status === 'InProgress' ? `<a href="consult.html?id=${activeAppt.id}" class="btn btn-primary">Join Consultation</a>` : ''}
+          <a href="profile.html" class="btn btn-outline" style="background:#fff;">Manage Appointments</a>
+        </div>
+      `;
+    }
+
+    function renderDoctors() {
+      const db = Store.getDB();
+      const kw = document.getElementById('filter-keyword').value.trim().toLowerCase();
+      const spec = document.getElementById('filter-specialty').value;
+      const maxFee = Number(document.getElementById('filter-fee').value);
+      const gender = document.getElementById('filter-gender').value;
+      const mode = document.getElementById('filter-mode').value;
+      const esc = App.escapeHtml;
+
+      // BR-01: Query Approved doctors only
+      const approvedDoctors = db.users.filter(u => {
+        if (u.role !== 'doctor' || u.status !== 'Approved') return false;
+        if (spec && u.specialty !== spec) return false;
+        if (u.feeBDT > maxFee) return false;
+        if (gender && u.gender !== gender) return false;
+        if (mode && !(u.modes || []).includes(mode)) return false;
+        if (kw) {
+          const hay = `${u.fullName} ${u.specialty} ${u.degrees} ${u.bio}`.toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      });
+
+      const grid = document.getElementById('doctors-grid');
+      const empty = document.getElementById('empty-state');
+      document.getElementById('doctor-count').textContent = `${approvedDoctors.length} verified doctor(s)`;
+
+      if (approvedDoctors.length === 0) {
+        grid.innerHTML = '';
+        empty.style.display = 'block';
+        return;
+      }
+
+      empty.style.display = 'none';
+      grid.innerHTML = approvedDoctors.map(doc => {
+        const docSlots = db.slots.filter(s => s.doctorId === doc.id && !s.isBooked);
+        const nextSlot = docSlots.length > 0 ? docSlots[0].label : 'Check Schedule';
+        const modeSummary = (doc.modes || []).map(m => m.replace(' Call', '').replace(' Text', '')).join('/');
+
+        return `
+          <article class="card doctor-card">
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;">
+                <span class="badge badge-verified">✓ BMDC Verified</span>
+                <span style="font-size:0.8rem; color:var(--text-muted);">Reg: ${esc(doc.bmdcNo)}</span>
+              </div>
+
+              <div class="doc-header">
+                <div class="avatar-circle">${esc(doc.initials || 'DR')}</div>
+                <div>
+                  <h3 style="font-size:1.08rem; font-weight:700;">${esc(doc.fullName)}</h3>
+                  <div style="color:var(--primary); font-weight:600; font-size:0.88rem;">${esc(doc.specialty)}</div>
+                  <div style="color:var(--text-muted); font-size:0.82rem;">${esc(doc.degrees)} • ${esc(doc.experienceYears)} yrs exp</div>
+                </div>
+              </div>
+
+              <div class="doc-meta">
+                <div><strong>Next Slot:</strong> ${esc(nextSlot)} <span class="badge badge-neutral">${esc(modeSummary)}</span></div>
+                <div style="margin-top:0.25rem;"><strong>Languages:</strong> ${esc((doc.languages || []).join(', '))} • ★ ${esc(doc.rating)} (${esc(doc.reviewCount)})</div>
+              </div>
+            </div>
+
+            <div class="doc-footer">
+              <div>
+                <div style="font-size:0.75rem; color:var(--text-muted);">Consultation Fee</div>
+                <div class="price-tag">BDT ${Number(doc.feeBDT).toLocaleString()}</div>
+              </div>
+              <a href="book.html?doctorId=${doc.id}" class="btn btn-primary">Book Slot</a>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function clearFilters() {
+      document.getElementById('filter-keyword').value = '';
+      document.getElementById('filter-specialty').value = '';
+      document.getElementById('filter-fee').value = '99999';
+      document.getElementById('filter-gender').value = '';
+      document.getElementById('filter-mode').value = '';
+      renderDoctors();
+    }
+  </script>
+</body>
+</html>

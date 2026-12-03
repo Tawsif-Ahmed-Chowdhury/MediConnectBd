@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Log In & Verification | MediConnect BD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <style>
+    .auth-wrapper {
+      max-width: 470px;
+      margin: 2.25rem auto;
+      width: 100%;
+    }
+    .role-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.5rem;
+      margin-bottom: 1.25rem;
+    }
+    .role-tab {
+      padding: 0.55rem;
+      border: 1px solid var(--border-input);
+      border-radius: var(--radius-md);
+      background: #FFFFFF;
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s;
+    }
+    .role-tab.active {
+      background: var(--primary);
+      color: #FFFFFF;
+      border-color: var(--primary);
+    }
+  </style>
+</head>
+<body>
+  <header id="app-navbar" class="navbar"></header>
+
+  <main class="container">
+    <div class="auth-wrapper">
+      <!-- VIEW 1: LOGIN CARD (Matches High-Fidelity Page 1) -->
+      <div id="view-login" class="card">
+        <div style="text-align:center; margin-bottom:1.35rem;">
+          <h1 style="font-size:1.55rem; font-weight:700; margin-bottom:0.3rem;">Welcome to MediConnect BD</h1>
+          <p style="color:var(--text-secondary); font-size:0.875rem;">Sign in securely with your MediConnect account</p>
+        </div>
+
+        <div class="role-tabs">
+          <button type="button" class="role-tab active" data-role="patient" onclick="selectLoginRole('patient')">Patient</button>
+          <button type="button" class="role-tab" data-role="doctor" onclick="selectLoginRole('doctor')">Doctor</button>
+          <button type="button" class="role-tab" data-role="admin" onclick="selectLoginRole('admin')">Admin</button>
+        </div>
+
+        <form id="login-form" onsubmit="handleLogin(event)">
+          <div class="form-group">
+            <label class="form-label" for="login-identifier">Email Address *</label>
+            <input type="email" id="login-identifier" class="form-control" autocomplete="username" required />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="login-password">Password *</label>
+            <input type="password" id="login-password" class="form-control" autocomplete="current-password" required />
+          </div>
+        
+          <div id="login-error" class="field-error" style="margin-bottom:0.85rem; font-weight:500;"></div>
+
+          <button type="submit" class="btn btn-primary btn-block" style="padding:0.72rem;">Log In</button>
+        </form>
+
+        <div style="text-align:center; margin-top:1.25rem; font-size:0.88rem; color:var(--text-secondary);">
+          New to MediConnect BD?
+          <a href="#" onclick="openRegister('patient'); return false;">Sign Up as Patient</a> |
+          <a href="#" onclick="openRegister('doctor'); return false;">Join as BMDC Doctor</a>
+        </div>
+
+      </div>
+
+      <!-- VIEW 2: REGISTRATION & OTP/DOCUMENT VERIFICATION (UC-01) -->
+      <div id="view-register" class="card" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+          <h2 id="reg-title" style="font-size:1.3rem;">Patient Sign Up &amp; Verification</h2>
+          <a href="#" onclick="showLoginView(); return false;" style="font-size:0.85rem;">← Back to Login</a>
+        </div>
+
+        <!-- Step 1: Account Details -->
+        <form id="reg-step-1" onsubmit="handleRegStep1(event)">
+          <div class="form-group">
+            <label class="form-label">Full Name (as per NID / BMDC) *</label>
+            <input type="text" id="reg-name" class="form-control" placeholder="e.g., Ayesha Siddiqua" required />
+          </div>
+          <div class="grid-2" style="gap:0.75rem;">
+            <div class="form-group">
+              <label class="form-label">Email Address *</label>
+              <input type="email" id="reg-email" class="form-control" placeholder="name@example.com" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">BD Mobile Number *</label>
+              <input type="text" id="reg-mobile" class="form-control" placeholder="+880 17XX-XXXXXX" required />
+            </div>
+          </div>
+
+          <div id="reg-patient-fields">
+            <div class="grid-2" style="gap:0.75rem;">
+              <div class="form-group">
+                <label class="form-label">Date of Birth *</label>
+                <input type="date" id="reg-dob" class="form-control" onchange="checkMinorRule()" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">10/13/17-Digit NID Number *</label>
+                <input type="text" id="reg-nid" class="form-control" placeholder="NID Number" />
+              </div>
+            </div>
+            <div id="minor-guardian-box" class="form-group" style="display:none; background:var(--warning-bg); padding:0.75rem; border-radius:var(--radius-md);">
+              <label class="form-label">Parent/Guardian NID (Required for Minors under 18 - BR-02) *</label>
+              <input type="text" id="reg-guardian-nid" class="form-control" placeholder="Parent/Guardian NID Number" />
+            </div>
+          </div>
+
+          <div id="reg-doctor-fields" style="display:none;">
+            <div class="grid-2" style="gap:0.75rem;">
+              <div class="form-group">
+                <label class="form-label">BMDC Registration No. *</label>
+                <input type="text" id="reg-bmdc" class="form-control" placeholder="e.g., A-65432" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Specialty *</label>
+                <select id="reg-specialty" class="form-control">
+                  <option value="General Medicine">General Medicine</option>
+                  <option value="Cardiology">Cardiology</option>
+                  <option value="Pediatrics">Pediatrics</option>
+                  <option value="Dermatology">Dermatology</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid-2" style="gap:0.75rem;">
+              <div class="form-group">
+                <label class="form-label">Degrees *</label>
+                <input type="text" id="reg-degrees" class="form-control" placeholder="e.g., MBBS, FCPS" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Consultation Fee (BDT) *</label>
+                <input type="number" id="reg-fee" class="form-control" value="700" min="100" />
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Create Password (min 8 chars) *</label>
+            <input type="password" id="reg-password" class="form-control" minlength="8" required />
+          </div>
+
+          <div class="form-group" style="font-size:0.82rem; color:var(--text-secondary);">
+            <label style="display:flex; gap:0.5rem; align-items:flex-start; cursor:pointer;">
+              <input type="checkbox" id="reg-consent" required style="margin-top:0.2rem;" />
+              <span>I understand email confirmation and administrator identity review are required. This app does not upload identity documents.</span>
+            </label>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block">Continue</button>
+        </form>
+
+        <!-- Step 2: Supabase email confirmation and administrator review -->
+        <form id="reg-step-2" style="display:none;" onsubmit="handleRegStep2(event)">
+          <div style="background:var(--info-bg); border:1px solid #BAE6FD; padding:0.75rem; border-radius:var(--radius-md); font-size:0.85rem; margin-bottom:1rem;">
+            Your account will be created with Pending status. Confirm your email using Supabase's confirmation message; a MediConnect administrator must verify your identity before booking or treating patients.
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Create Account</button>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <footer id="app-footer" class="footer"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/cloud-store.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    let selectedLoginRole = 'patient';
+    let regRole = 'patient';
+    let pendingRegPayload = null;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      await Store.ready;
+      App.initNavigation('login');
+      App.renderFooter();
+    });
+
+    function selectLoginRole(role) {
+      selectedLoginRole = role;
+      document.querySelectorAll('.role-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.role === role);
+      });
+      document.getElementById('login-error').classList.remove('visible');
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById('login-identifier').value.trim().toLowerCase();
+      const password = document.getElementById('login-password').value;
+      const errEl = document.getElementById('login-error');
+      errEl.classList.remove('visible');
+
+      let user;
+      try {
+        user = await Store.signIn(email, password);
+      } catch (error) {
+        console.error('Supabase sign in failed:', error);
+        errEl.textContent = error.message || 'Could not sign in. Check your email, password, and email confirmation.';
+        errEl.classList.add('visible');
+        return;
+      }
+
+      if (!user || user.role !== selectedLoginRole) {
+        await Store.signOut();
+        errEl.textContent = `This account is not registered with the ${selectedLoginRole} role.`;
+        errEl.classList.add('visible');
+        return;
+      }
+
+      if (user.status === 'Suspended' || user.status === 'Rejected') {
+        await Store.signOut();
+        errEl.textContent = `This account is ${user.status.toLowerCase()}. Contact MediConnect support.`;
+        errEl.classList.add('visible');
+        return;
+      }
+
+      const redirect = App.getQueryParam('redirect');
+      if (redirect && new URL(redirect, window.location.href).origin === window.location.origin) {
+        const target = new URL(redirect, window.location.href);
+        window.location.href = `${target.pathname}${target.search}${target.hash}`;
+      } else if (user.role === 'doctor') {
+        window.location.href = 'schedule.html';
+      } else if (user.role === 'admin') {
+        window.location.href = 'admin.html';
+      } else {
+        window.location.href = 'index.html';
+      }
+    }
+
+    function openRegister(role) {
+      regRole = role;
+      document.getElementById('view-login').style.display = 'none';
+      document.getElementById('view-register').style.display = 'block';
+      document.getElementById('reg-step-1').style.display = 'block';
+      document.getElementById('reg-step-2').style.display = 'none';
+
+      document.getElementById('reg-title').textContent =
+        role === 'doctor' ? 'Join as BMDC-Verified Doctor' : 'Patient Sign Up & Verification';
+      document.getElementById('reg-patient-fields').style.display = role === 'patient' ? 'block' : 'none';
+      document.getElementById('reg-doctor-fields').style.display = role === 'doctor' ? 'block' : 'none';
+    }
+
+    function showLoginView() {
+      document.getElementById('view-register').style.display = 'none';
+      document.getElementById('view-login').style.display = 'block';
+    }
+
+    function checkMinorRule() {
+      const dobVal = document.getElementById('reg-dob').value;
+      if (!dobVal) return;
+      const age = (Date.now() - new Date(dobVal).getTime()) / (1000 * 60 * 60 * 24 * 365.25);
+      document.getElementById('minor-guardian-box').style.display = age < 18 ? 'block' : 'none';
+    }
+
+    function handleRegStep1(e) {
+      e.preventDefault();
+      const email = document.getElementById('reg-email').value.trim();
+      const fullName = document.getElementById('reg-name').value.trim();
+      const initials = fullName.split(' ').map(w => w[0]).join('').substring(0, 2).toUpperCase();
+      const dob = document.getElementById('reg-dob').value;
+      const nidNo = document.getElementById('reg-nid').value.trim();
+      const guardianNid = document.getElementById('reg-guardian-nid').value.trim();
+      if (regRole === 'patient' && (!dob || !nidNo)) {
+        App.toast('Enter your date of birth and NID number to register as a patient.', 'error');
+        return;
+      }
+      if (regRole === 'patient' && (Date.now() - new Date(dob).getTime()) / (1000 * 60 * 60 * 24 * 365.25) < 18 && !guardianNid) {
+        App.toast('A parent or guardian NID is required for patients under 18.', 'error');
+        return;
+      }
+      if (regRole === 'doctor' && (
+        !document.getElementById('reg-bmdc').value.trim() ||
+        !document.getElementById('reg-degrees').value.trim()
+      )) {
+        App.toast('Enter your BMDC registration number and degrees.', 'error');
+        return;
+      }
+
+      pendingRegPayload = {
+        role: regRole,
+        fullName,
+        initials,
+        email,
+        mobile: document.getElementById('reg-mobile').value.trim(),
+        password: document.getElementById('reg-password').value,
+        dob,
+        nidNo,
+        guardianNid,
+        bmdcNo: document.getElementById('reg-bmdc').value.trim(),
+        specialty: document.getElementById('reg-specialty').value,
+        degrees: document.getElementById('reg-degrees').value.trim(),
+        experienceYears: 0,
+        gender: '',
+        languages: ['Bangla', 'English'],
+        feeBDT: Number(document.getElementById('reg-fee').value) || 700,
+        modes: ['Video Call', 'Audio Call', 'Text Chat'],
+        bio: 'BMDC registered practitioner on MediConnect BD.'
+      };
+
+      document.getElementById('reg-step-1').style.display = 'none';
+      document.getElementById('reg-step-2').style.display = 'block';
+    }
+
+    async function handleRegStep2(e) {
+      e.preventDefault();
+      try {
+        const result = await Store.signUp(pendingRegPayload);
+        const registeredEmail = pendingRegPayload.email;
+        pendingRegPayload.password = '';
+        pendingRegPayload = null;
+        document.getElementById('reg-password').value = '';
+        showLoginView();
+        selectLoginRole(regRole);
+        document.getElementById('login-identifier').value = registeredEmail;
+        document.getElementById('login-password').value = '';
+        if (result.session) {
+          window.location.href = regRole === 'doctor' ? 'schedule.html' : 'profile.html';
+          return;
+        }
+        App.toast('Account created. Confirm your email, then sign in. Administrator verification is also required.', 'success');
+      } catch (error) {
+        console.error('Supabase registration failed:', error);
+        App.toast(error.message || 'Could not create your account.', 'error');
+      }
+    }
+  </script>
+</body>
+</html>

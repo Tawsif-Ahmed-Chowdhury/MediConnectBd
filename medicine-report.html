@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Patient Medicine Report | MediConnect BD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-navbar" class="navbar"></header>
+
+  <main class="container">
+    <div class="report-controls no-print">
+      <a href="medicine-corner.html" class="btn btn-outline">← Back to Medicine Corner</a>
+      <button id="print-report-button" type="button" class="btn btn-primary" onclick="window.print()">Print / Save as PDF</button>
+    </div>
+
+    <article id="medicine-report" class="medicine-report card">
+      <div class="medicine-report-header">
+        <div>
+          <div class="medicine-report-mark">MediConnect BD • Patient Copy</div>
+          <h1>Medicine Report</h1>
+          <p>Patient-maintained list of medicines and intake times</p>
+        </div>
+        <span class="medicine-report-unofficial">UNOFFICIAL NOTE</span>
+      </div>
+
+      <div class="medicine-report-patient">
+        <div><strong>Patient:</strong> <span id="report-patient-name"></span></div>
+        <div><strong>Prepared:</strong> <span id="report-date"></span></div>
+      </div>
+
+      <div id="report-empty-state" class="medicine-report-empty" style="display:none;">
+        No active medicines are currently listed in Medicine Corner.
+      </div>
+
+      <div class="table-wrap">
+        <table id="report-medicine-table" class="medicine-report-table">
+          <thead>
+            <tr>
+              <th>Medicine</th>
+              <th>Intake times</th>
+              <th>Instructions</th>
+              <th>Duration</th>
+              <th>Listed from</th>
+            </tr>
+          </thead>
+          <tbody id="report-medicine-rows"></tbody>
+        </table>
+      </div>
+
+      <div class="medicine-report-disclaimer">
+        <strong>Important:</strong> This is an unofficial note created from information entered in Medicine Corner. It is not a prescription, medical order, or proof of treatment. Intake times may be patient-entered or confirmed by the patient. Follow your treating clinician’s instructions and ask them to verify this list.
+      </div>
+    </article>
+  </main>
+
+  <footer id="app-footer" class="footer no-print"></footer>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/cloud-store.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/medicine-report.js"></script>
+</body>
+</html>

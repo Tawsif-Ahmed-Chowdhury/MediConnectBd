@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Health Profile & Appointments | MediConnect BD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-navbar" class="navbar"></header>
+
+  <main class="container">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1.5rem;">
+      <div>
+        <h1 style="font-size:1.5rem; font-weight:700;">Patient Health Profile &amp; Records</h1>
+        <p id="patient-subtitle" style="color:var(--text-secondary); font-size:0.9rem;"></p>
+      </div>
+      <span id="verification-badge" class="badge badge-verified">✓ Verified Account</span>
+    </div>
+
+    <div class="grid-2" style="align-items:start;">
+      <!-- Left: Centralized Health Profile Form (UC-07) -->
+      <section class="card">
+        <h2 style="font-size:1.15rem; margin-bottom:1rem;">Medical Summary</h2>
+        <form onsubmit="saveHealthProfile(event)">
+          <div class="form-group">
+            <label class="form-label" for="hp-blood">Blood Group</label>
+            <select id="hp-blood" class="form-control">
+              <option value="B+">B+</option>
+              <option value="A+">A+</option>
+              <option value="O+">O+</option>
+              <option value="AB+">AB+</option>
+              <option value="B-">B-</option>
+              <option value="A-">A-</option>
+              <option value="O-">O-</option>
+              <option value="AB-">AB-</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="hp-allergies">Known Drug / Food Allergies (Comma-separated)</label>
+            <input type="text" id="hp-allergies" class="form-control" placeholder="e.g., Penicillin, Sulfa, Peanuts" />
+            <div style="font-size:0.78rem; color:var(--text-muted); margin-top:0.25rem;">
+              Automatically cross-checked whenever a doctor writes an e-Prescription (NFR-03).
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="hp-conditions">Chronic Conditions (Comma-separated)</label>
+            <input type="text" id="hp-conditions" class="form-control" placeholder="e.g., Mild Asthma, Hypertension" />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="hp-meds">Active Regular Medications</label>
+            <input type="text" id="hp-meds" class="form-control" placeholder="e.g., Salbutamol Inhaler" />
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block">Save Health Profile</button>
+        </form>
+
+        <hr style="border:none; border-top:1px solid var(--border-color); margin:1.35rem 0;" />
+
+        <!-- Report references only; document bytes are not uploaded to Supabase Storage. -->
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+          <h3 style="font-size:1rem;">Lab Report References (≤ 5 MB)</h3>
+          <label class="btn btn-soft btn-sm" style="cursor:pointer;">
+            + Upload Report
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png" style="display:none;" onchange="uploadLabReport(event)" />
+          </label>
+        </div>
+        <div id="reports-list" style="display:flex; flex-direction:column; gap:0.5rem;"></div>
+      </section>
+
+      <!-- Right: My Appointments & 2-Hour Cancellation Cutoff (UC-04) -->
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+          <h2 style="font-size:1.15rem;">My Consultations</h2>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <a href="medicine-corner.html" class="btn btn-soft btn-sm">Medicine Corner</a>
+            <a href="index.html" class="btn btn-primary btn-sm">+ Book New</a>
+          </div>
+        </div>
+        <div id="appointments-list" style="display:flex; flex-direction:column; gap:0.85rem;"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer id="app-footer" class="footer"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/cloud-store.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    let patientUser = null;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      await Store.ready;
+      patientUser = App.requireAuth(['patient']);
+      if (!patientUser) return;
+
+      App.initNavigation('profile');
+      App.renderFooter();
+
+      document.getElementById('patient-subtitle').textContent =
+        `${patientUser.fullName} • NID: ${patientUser.nidNo || 'Verified'} • Mobile: ${patientUser.mobile}`;
+      document.getElementById('verification-badge').textContent = `✓ ${patientUser.status}`;
+
+      loadProfileData();
+      renderAppointments();
+    });
+
+    function loadProfileData() {
+      const db = Store.getDB();
+      const hp = db.healthProfiles[patientUser.id] || {
+        bloodGroup: 'B+',
+        allergies: [],
+        conditions: [],
+        activeMedications: [],
+        reports: []
+      };
+
+      document.getElementById('hp-blood').value = hp.bloodGroup;
+      document.getElementById('hp-allergies').value = (hp.allergies || []).join(', ');
+      document.getElementById('hp-conditions').value = (hp.conditions || []).join(', ');
+      document.getElementById('hp-meds').value = (hp.activeMedications || []).join(', ');
+
+      const repList = document.getElementById('reports-list');
+      const esc = App.escapeHtml;
+      if (!hp.reports || hp.reports.length === 0) {
+        repList.innerHTML = '<div style="color:var(--text-muted); font-size:0.85rem;">No diagnostic reports uploaded yet.</div>';
+      } else {
+        repList.innerHTML = hp.reports.map(r => `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:0.6rem 0.8rem; background:#F8FAFC; border:1px solid var(--border-color); border-radius:var(--radius-md); font-size:0.875rem;">
+            <div>
+              <strong>📄 ${esc(r.name)}</strong>
+              <span style="color:var(--text-muted); font-size:0.8rem; margin-left:0.4rem;">(${esc(r.sizeKB)} KB • ${esc(r.uploadedAt)})</span>
+            </div>
+            <span class="badge badge-neutral">Reference only</span>
+          </div>
+        `).join('');
+      }
+    }
+
+    async function saveHealthProfile(e) {
+      e.preventDefault();
+      const db = Store.getDB();
+      const splitClean = val => val.split(',').map(s => s.trim()).filter(Boolean);
+
+      if (!db.healthProfiles[patientUser.id]) {
+        db.healthProfiles[patientUser.id] = { patientId: patientUser.id, reports: [] };
+      }
+
+      db.healthProfiles[patientUser.id].bloodGroup = document.getElementById('hp-blood').value;
+      db.healthProfiles[patientUser.id].allergies = splitClean(document.getElementById('hp-allergies').value);
+      db.healthProfiles[patientUser.id].conditions = splitClean(document.getElementById('hp-conditions').value);
+      db.healthProfiles[patientUser.id].activeMedications = splitClean(document.getElementById('hp-meds').value);
+      db.healthProfiles[patientUser.id].updatedAt = '2026-11-22 (UTC+6)';
+
+      if (!await Store.saveDB(db)) return;
+      App.toast('Health Profile saved to your account.', 'success');
+    }
+
+    async function uploadLabReport(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) {
+        App.toast('Report must be PDF, JPG, or PNG ≤ 5 MB (FR-07).', 'error');
+        return;
+      }
+
+      const db = Store.getDB();
+      if (!db.healthProfiles[patientUser.id]) {
+        db.healthProfiles[patientUser.id] = { patientId: patientUser.id, bloodGroup: 'B+', allergies: [], conditions: [], activeMedications: [], reports: [] };
+      }
+      db.healthProfiles[patientUser.id].reports.unshift({
+        id: 'rep-' + Date.now(),
+        name: file.name,
+        type: file.type,
+        sizeKB: Math.max(12, Math.round(file.size / 1024)),
+        uploadedAt: '2026-11-22'
+      });
+      if (!await Store.saveDB(db)) return;
+      loadProfileData();
+      App.toast(`Saved ${file.name} as a report record. The file itself was not uploaded.`, 'success');
+    }
+
+    function renderAppointments() {
+      const db = Store.getDB();
+      const myAppts = db.appointments.filter(a => a.patientId === patientUser.id);
+      const list = document.getElementById('appointments-list');
+      const esc = App.escapeHtml;
+
+      if (myAppts.length === 0) {
+        list.innerHTML = '<div style="color:var(--text-muted); font-size:0.875rem;">No appointments booked yet.</div>';
+        return;
+      }
+
+      list.innerHTML = myAppts.map(a => {
+        const doc = db.users.find(u => u.id === a.doctorId);
+        const canCancel = ['Requested', 'Confirmed'].includes(a.status);
+        const canOpenRoom = ['Confirmed', 'InProgress'].includes(a.status);
+        const issuedRx = db.prescriptions.find(rx => rx.appointmentId === a.id && rx.status === 'Active');
+
+        return `
+          <div style="border:1px solid var(--border-color); border-radius:var(--radius-md); padding:1rem; background:#F8FAFC;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.4rem;">
+              <div>
+                <strong>${esc(doc ? doc.fullName : 'Doctor')}</strong>
+                <div style="font-size:0.83rem; color:var(--text-secondary);">${esc(a.slotLabel)} • ${esc(a.mode)}</div>
+              </div>
+              <span class="badge ${a.status === 'Requested' ? 'badge-warning' : a.status === 'Rejected' || a.status === 'Cancelled' ? 'badge-danger' : 'badge-verified'}">${esc(a.status)}</span>
+            </div>
+            <div style="font-size:0.85rem; color:var(--text-secondary); margin-bottom:0.75rem;">
+              Reason: ${esc(a.reason)}
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              ${a.status === 'Requested' ? '<span style="font-size:0.85rem; color:var(--text-secondary);">Waiting for the doctor to accept or reject your request.</span>' : ''}
+              ${canOpenRoom ? `<a href="consult.html?id=${a.id}" class="btn btn-primary btn-sm">${a.status === 'InProgress' ? 'Join Consultation' : 'Waiting Room'}</a>` : ''}
+              ${a.status === 'Awaiting Prescription' ? '<span style="font-size:0.85rem; color:var(--text-secondary);">Call ended. The doctor is completing your prescription.</span>' : ''}
+              ${issuedRx ? `<a href="verify.html?rx=${encodeURIComponent(issuedRx.rxNo)}&amp;code=${encodeURIComponent(issuedRx.verificationCode)}" class="btn btn-soft btn-sm">View e-Prescription</a>` : ''}
+              ${a.status === 'Rejected' ? `<span style="font-size:0.85rem; color:var(--danger);">Request declined.${a.decisionReason ? ' ' + esc(a.decisionReason) : ''}</span>` : ''}
+              ${canCancel ? `<button type="button" class="btn btn-danger-outline btn-sm" onclick="cancelAppointment('${a.id}')">Cancel Request</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function cancelAppointment(apptId) {
+      const db = Store.getDB();
+      const appt = db.appointments.find(a => a.id === apptId);
+      if (!appt || appt.patientId !== patientUser.id || !['Requested', 'Confirmed'].includes(appt.status)) return;
+
+      // BR-04: Enforce 2-hour cancellation cutoff
+      const startMs = new Date(appt.startTimeISO).getTime();
+      const hoursDiff = (startMs - Date.now()) / (1000 * 60 * 60);
+
+      if (hoursDiff < 2) {
+        alert(
+          'CANCELLATION REJECTED (BR-04):\n\n' +
+          'Appointments cannot be cancelled or rescheduled within 2 hours of the scheduled start time.'
+        );
+        return;
+      }
+
+      if (!confirm('Confirm cancellation? Your slot will be released and the doctor will be notified.')) return;
+
+      appt.status = 'Cancelled';
+      const slot = db.slots.find(s => s.id === appt.slotId);
+      if (slot) slot.isBooked = false;
+
+      if (!await Store.saveDB(db)) return;
+      renderAppointments();
+      App.toast('Appointment cancelled and slot released.', 'success');
+    }
+  </script>
+</body>
+</html>

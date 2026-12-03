@@ -1,0 +1,15 @@
+{
+  "name": "mediconnect-bd",
+  "private": true,
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:status": "supabase status",
+    "db:reset": "supabase db reset"
+  },
+  "devDependencies": {
+    "supabase": "^2.0.0",
+    "vite": "^7.1.0"
+  }
+}
