@@ -1,6 +1,6 @@
 
 {
-  "name": "mediconnect-bd",
+  "name": "mediconnect-bd-frontend",
   "private": true,
   "scripts": {
     "dev": "vite --host 0.0.0.0",

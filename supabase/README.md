@@ -1,19 +1,19 @@
 # Supabase Cloud setup
 
-The browser app uses Supabase Auth, the project database, and Supabase Realtime. It uses only the project's publishable key; never put a `service_role` or secret key in this frontend.
+The browser app in `../frontend` uses Supabase Auth, the project database, and Supabase Realtime. It uses only the project's publishable key; never put a `service_role` or secret key in the frontend.
 
 ## Run the app locally
 
-1. Run `npm install`.
-2. Run `npm run dev`.
-3. Open `http://127.0.0.1:5173`.
+1. Copy `frontend/.env.example` to `frontend/.env` and set the Supabase URL and publishable key.
+2. In `frontend`, run `npm install` and `npm run dev`.
+3. Open `http://localhost:5173`.
 4. In Supabase Dashboard → Authentication → URL Configuration, allow `http://127.0.0.1:5173/login.html` as a redirect URL. Enable email confirmation for account signup.
 
-`js/supabase-config.js` contains the project's URL and publishable key. Publishable keys are intended for browser use; Row Level Security is the access boundary.
+`frontend/js/supabase-config.js` reads `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Publishable keys are intended for browser use; Row Level Security is the access boundary.
 
 ## Database
 
-The linked Cloud project is `ksmgeuszgacfmpvgzwer`. Apply future migrations with:
+The linked Cloud project is `ksmgeuszgacfmpvgzwer`. Apply future migrations from the repository root with:
 
 ```powershell
 npx supabase db push --linked
