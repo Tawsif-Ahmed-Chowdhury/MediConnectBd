@@ -65,11 +65,13 @@ const Store = {
       this.client.from('prescriptions').select('*').order('issued_at', { ascending: false }),
       this.client.from('medicine_corner_items').select('*').order('created_at', { ascending: false }),
       this.client.from('medicine_catalog').select('*').order('brand'),
+      this.client.from('diagnostic_test_catalog').select('*').order('name'),
       this.client.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(500)
     ]);
     const tableNames = [
       'profiles', 'patient_profiles', 'doctor_profiles', 'health_profiles', 'doctor_slots',
-      'appointments', 'prescriptions', 'medicine_corner_items', 'medicine_catalog', 'audit_logs'
+      'appointments', 'prescriptions', 'medicine_corner_items', 'medicine_catalog',
+      'diagnostic_test_catalog', 'audit_logs'
     ];
     results.forEach((result, index) => {
       if (result.error) throw new Error(`Could not load ${tableNames[index]}: ${result.error.message}`);
@@ -77,7 +79,7 @@ const Store = {
 
     const [
       profilesResult, patientsResult, doctorsResult, healthResult, slotsResult,
-      appointmentsResult, prescriptionsResult, medicineResult, catalogResult, auditResult
+      appointmentsResult, prescriptionsResult, medicineResult, catalogResult, testCatalogResult, auditResult
     ] = results;
     const profiles = profilesResult.data || [];
     const patients = this.indexBy(patientsResult.data || [], 'id');
@@ -169,6 +171,7 @@ const Store = {
         bmdcNo: doctor.bmdcNo || '',
         diagnosis: prescription.diagnosis,
         medicines: prescription.medicines || [],
+        tests: prescription.tests || [],
         advice: prescription.advice,
         allergyOverrideReason: prescription.allergy_override_reason || '',
         issuedAt: this.formatDate(prescription.issued_at),
@@ -209,6 +212,12 @@ const Store = {
       category: item.category,
       allergyTag: item.allergy_tag,
       isControlled: item.is_controlled
+    }));
+    db.diagnosticTestCatalog = (testCatalogResult.data || []).map(item => ({
+      id: item.id,
+      name: item.name,
+      category: item.category,
+      preparation: item.preparation
     }));
     db.auditLogs = (auditResult.data || []).map(log => ({
       id: `AUD-${log.id}`,
@@ -543,10 +552,11 @@ const Store = {
     }
 
     for (const prescription of addedPrescriptions) {
-      const { data, error } = await this.client.rpc('submit_consultation_prescription', {
+      const { data, error } = await this.client.rpc('submit_consultation_prescription_with_tests', {
         target_appointment_id: prescription.appointmentId,
         diagnosis_text: prescription.diagnosis,
         medicine_items: prescription.medicines,
+        test_items: prescription.tests || [],
         advice_text: prescription.advice,
         override_reason: prescription.allergyOverrideReason || ''
       });
@@ -828,6 +838,7 @@ function StoreEmptyDatabase() {
     prescriptions: [],
     medicineCorner: [],
     medicineCatalog: [],
+    diagnosticTestCatalog: [],
     auditLogs: []
   };
 }

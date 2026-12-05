@@ -128,7 +128,7 @@
             <div style="font-size:1.5rem; margin-bottom:0.5rem;">🔒</div>
             <h3 style="font-size:1.05rem; margin-bottom:0.4rem;">Private Medical Record Protected</h3>
             <p style="font-size:0.875rem; color:var(--text-secondary); margin-bottom:1rem;">
-              Log in as the Patient or Treating Doctor to view full diagnosis, prescribed medicines, and download the official e-Prescription PDF. Pharmacies can verify authenticity on the right without exposing private patient data.
+              Log in as the Patient or Treating Doctor to view the diagnosis, prescribed medicines, test orders, and official e-Prescription PDF. Pharmacies can verify authenticity on the right without exposing private patient data.
             </p>
             <a href="login.html?redirect=verify.html" class="btn btn-primary btn-sm">Log In to View My Prescriptions</a>
           </div>
@@ -157,14 +157,27 @@
             <div style="font-weight:600; font-size:0.925rem;">${esc(rx.diagnosis)}</div>
           </div>
 
-          <div style="margin-bottom:0.9rem;">
-            <div style="font-size:0.78rem; color:var(--text-muted); text-transform:uppercase; font-weight:700; margin-bottom:0.4rem;">Rx Medicines</div>
-            ${rx.medicines.map((m, i) => `
-              <div style="padding:0.45rem 0; border-bottom:1px dashed var(--border-color); font-size:0.9rem;">
-                <strong>${i + 1}. ${esc(m.name)}</strong> — ${esc(m.dosage)} (${esc(m.instruction)}) — ${esc(m.duration)}
-              </div>
-            `).join('')}
-          </div>
+          ${(rx.medicines || []).length ? `
+            <div style="margin-bottom:0.9rem;">
+              <div style="font-size:0.78rem; color:var(--text-muted); text-transform:uppercase; font-weight:700; margin-bottom:0.4rem;">Rx Medicines</div>
+              ${(rx.medicines || []).map((m, i) => `
+                <div style="padding:0.45rem 0; border-bottom:1px dashed var(--border-color); font-size:0.9rem;">
+                  <strong>${i + 1}. ${esc(m.name)}</strong> — ${esc(m.dosage)} (${esc(m.instruction)}) — ${esc(m.duration)}
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          ${(rx.tests || []).length ? `
+            <div style="margin-bottom:0.9rem;">
+              <div style="font-size:0.78rem; color:var(--text-muted); text-transform:uppercase; font-weight:700; margin-bottom:0.4rem;">Medical tests / investigations</div>
+              ${(rx.tests || []).map((test, i) => `
+                <div style="padding:0.45rem 0; border-bottom:1px dashed var(--border-color); font-size:0.9rem;">
+                  <strong>${i + 1}. ${esc(test.name)}</strong>${test.preparation ? ` — ${esc(test.preparation)}` : ''}
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
 
           <div style="margin-bottom:1rem; font-size:0.875rem; color:var(--text-secondary);">
             <strong>Advice:</strong> ${esc(rx.advice)}
@@ -222,7 +235,7 @@
             <div><strong>Doctor:</strong> ${escapeVerifyHtml(match.doctor_name)} (BMDC ${escapeVerifyHtml(match.bmdc_number)})</div>
             <div><strong>Issue Date:</strong> ${escapeVerifyHtml(Store.formatDate(match.issued_at))} • <strong>Status:</strong> ${escapeVerifyHtml(match.status)}</div>
             <div style="margin-top:0.55rem; padding-top:0.55rem; border-top:1px solid var(--success-border); font-size:0.82rem;">
-              <strong>Privacy Protected:</strong> Patient identity, diagnosis, medicines, and contact details are hidden on public verification.
+              <strong>Privacy Protected:</strong> Patient identity, diagnosis, medicines, test orders, and contact details are hidden on public verification.
             </div>
           </div>
         `;

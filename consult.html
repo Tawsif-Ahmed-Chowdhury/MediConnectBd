@@ -54,7 +54,24 @@
             </div>
             <div class="form-group">
               <label class="form-label" for="rx-medicine">Medicine *</label>
-              <select id="rx-medicine" class="form-control"></select>
+              <select id="rx-medicine" class="form-control" onchange="toggleCustomMedicineFields()"></select>
+            </div>
+            <div id="rx-custom-medicine-fields" style="display:none;">
+              <div class="form-group">
+                <label class="form-label" for="rx-custom-medicine-name">Custom medicine name *</label>
+                <input id="rx-custom-medicine-name" class="form-control" />
+              </div>
+              <div class="grid-2" style="gap:0.65rem;">
+                <div class="form-group">
+                  <label class="form-label" for="rx-custom-medicine-generic">Generic / active ingredient</label>
+                  <input id="rx-custom-medicine-generic" class="form-control" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="rx-custom-medicine-allergy">Allergy class (if applicable)</label>
+                  <input id="rx-custom-medicine-allergy" class="form-control" placeholder="e.g. Penicillin" />
+                </div>
+              </div>
+              <p style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.75rem;">Custom entries are for non-controlled medicines only.</p>
             </div>
             <div class="grid-2" style="gap:0.65rem;">
               <div class="form-group">
@@ -78,11 +95,27 @@
               <label class="form-label" for="rx-override-reason">Allergy override justification *</label>
               <input id="rx-override-reason" class="form-control" />
             </div>
+            <hr style="border:none; border-top:1px solid var(--border-color); margin:1rem 0;" />
+            <h4 style="font-size:0.95rem; margin-bottom:0.65rem;">Medical tests / investigations</h4>
+            <div class="form-group">
+              <label class="form-label" for="rx-test">Test</label>
+              <select id="rx-test" class="form-control" onchange="selectConsultTest()"></select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="rx-test-preparation">Preparation / instructions</label>
+              <input id="rx-test-preparation" class="form-control" placeholder="Optional, e.g. fasting instructions" />
+            </div>
+            <div id="rx-custom-test-fields" class="form-group" style="display:none;">
+              <label class="form-label" for="rx-custom-test-name">Custom test name *</label>
+              <input id="rx-custom-test-name" class="form-control" />
+            </div>
+            <button type="button" class="btn btn-soft btn-sm" onclick="addConsultTest()">Add test</button>
+            <div id="consult-rx-tests" style="display:flex; flex-direction:column; gap:0.5rem; margin:0.75rem 0;"></div>
             <div class="form-group">
               <label class="form-label" for="rx-advice">Clinical advice &amp; follow-up *</label>
               <textarea id="rx-advice" class="form-control" rows="3" required></textarea>
             </div>
-            <button id="submit-rx-button" type="submit" class="btn btn-primary btn-block">Submit signed prescription</button>
+            <button id="submit-rx-button" type="submit" class="btn btn-primary btn-block">Submit signed prescription / test order</button>
           </form>
         </div>
       </div>

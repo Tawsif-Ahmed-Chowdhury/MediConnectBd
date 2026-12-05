@@ -4,6 +4,7 @@ let patientUser = null;
 let doctorUser = null;
 let patientAllergies = [];
 let rxItems = [];
+let rxTests = [];
 
 document.addEventListener('DOMContentLoaded', async () => {
   await Store.ready;
@@ -243,9 +244,28 @@ async function triggerEmergencyEscalation() {
 
 function populateConsultMedicineSelect() {
   const db = Store.getDB();
-  document.getElementById('rx-medicine').innerHTML = db.medicineCatalog.map(m =>
-    `<option value="${escapeHtml(m.id)}">${escapeHtml(m.brand)} (${escapeHtml(m.generic)})${m.isControlled ? ' [CONTROLLED — BLOCKED]' : ''}</option>`
-  ).join('');
+  const medicineSelect = document.getElementById('rx-medicine');
+  medicineSelect.innerHTML = '<option value="">Choose a medicine</option>' + db.medicineCatalog.map(m =>
+    `<option value="${escapeHtml(m.id)}">${escapeHtml(m.category ? `${m.category} — ` : '')}${escapeHtml(m.brand)} (${escapeHtml(m.generic)})${m.isControlled ? ' [CONTROLLED — BLOCKED]' : ''}</option>`
+  ).join('') + '<option value="__custom__">Other / custom non-controlled medicine</option>';
+
+  const testSelect = document.getElementById('rx-test');
+  testSelect.innerHTML = '<option value="">Choose a test</option>' + db.diagnosticTestCatalog.map(test =>
+    `<option value="${escapeHtml(test.id)}">${escapeHtml(test.category ? `${test.category} — ` : '')}${escapeHtml(test.name)}</option>`
+  ).join('') + '<option value="__custom__">Other / custom test</option>';
+}
+
+function toggleCustomMedicineFields() {
+  const custom = document.getElementById('rx-medicine').value === '__custom__';
+  document.getElementById('rx-custom-medicine-fields').style.display = custom ? 'block' : 'none';
+}
+
+function selectConsultTest() {
+  const select = document.getElementById('rx-test');
+  const custom = select.value === '__custom__';
+  document.getElementById('rx-custom-test-fields').style.display = custom ? 'block' : 'none';
+  const test = Store.getDB().diagnosticTestCatalog.find(item => item.id === select.value);
+  document.getElementById('rx-test-preparation').value = test ? test.preparation : '';
 }
 
 function loadPrescriptionDraft() {
@@ -253,8 +273,11 @@ function loadPrescriptionDraft() {
   document.getElementById('rx-diagnosis').value = draft.diagnosis || '';
   document.getElementById('rx-advice').value = draft.advice || '';
   rxItems = Array.isArray(draft.medicines) ? draft.medicines : [];
+  rxTests = Array.isArray(draft.tests) ? draft.tests : [];
   renderConsultMedicines();
-  ['rx-diagnosis', 'rx-advice'].forEach(id => {
+  renderConsultTests();
+  ['rx-diagnosis', 'rx-advice', 'rx-custom-medicine-name', 'rx-custom-medicine-generic',
+    'rx-custom-medicine-allergy', 'rx-dosage', 'rx-duration', 'rx-test-preparation', 'rx-custom-test-name'].forEach(id => {
     document.getElementById(id).addEventListener('input', savePrescriptionDraft);
   });
 }
@@ -267,20 +290,37 @@ function savePrescriptionDraft() {
   appt.prescriptionDraft = {
     diagnosis: document.getElementById('rx-diagnosis').value,
     advice: document.getElementById('rx-advice').value,
-    medicines: rxItems
+    medicines: rxItems,
+    tests: rxTests
   };
   Store.saveDB(db);
 }
 
 function addConsultMedicine() {
   const db = Store.getDB();
-  const medicine = db.medicineCatalog.find(m => m.id === document.getElementById('rx-medicine').value);
+  const selectedMedicine = document.getElementById('rx-medicine').value;
+  const custom = selectedMedicine === '__custom__';
+  const catalogMedicine = db.medicineCatalog.find(m => m.id === selectedMedicine);
+  const medicine = custom ? {
+    brand: document.getElementById('rx-custom-medicine-name').value.trim(),
+    generic: document.getElementById('rx-custom-medicine-generic').value.trim(),
+    allergyTag: document.getElementById('rx-custom-medicine-allergy').value.trim(),
+    isControlled: false
+  } : catalogMedicine;
   if (!medicine) {
-    App.toast('Select a medicine from the catalog.', 'error');
+    App.toast('Select a catalog medicine or choose a custom entry.', 'error');
+    return;
+  }
+  if (!medicine.brand) {
+    App.toast('Enter the custom medicine name.', 'error');
     return;
   }
   if (medicine.isControlled) {
     App.toast('Controlled medicines cannot be prescribed through this service.', 'error');
+    return;
+  }
+  if (custom && isKnownControlledMedicine(db.medicineCatalog, medicine)) {
+    App.toast('This medicine is listed as controlled and cannot be prescribed through this service.', 'error');
     return;
   }
   const allergyConflict = Boolean(medicine.allergyTag && patientAllergies.some(
@@ -302,10 +342,24 @@ function addConsultMedicine() {
     duration,
     allergyConflict
   });
+  if (custom) {
+    document.getElementById('rx-custom-medicine-name').value = '';
+    document.getElementById('rx-custom-medicine-generic').value = '';
+    document.getElementById('rx-custom-medicine-allergy').value = '';
+    document.getElementById('rx-medicine').value = '';
+    toggleCustomMedicineFields();
+  }
   document.getElementById('rx-dosage').value = '';
   document.getElementById('rx-duration').value = '';
   renderConsultMedicines();
   savePrescriptionDraft();
+}
+
+function isKnownControlledMedicine(catalog, medicine) {
+  const supplied = [medicine.brand, medicine.generic].filter(Boolean).map(value => value.toLowerCase().trim());
+  return catalog.some(item => item.isControlled &&
+    [item.brand, item.generic].some(value =>
+      supplied.some(name => name.includes(value.toLowerCase().trim()))));
 }
 
 function removeConsultMedicine(index) {
@@ -327,6 +381,47 @@ function renderConsultMedicines() {
   if (!hasConflict) document.getElementById('rx-override-reason').value = '';
 }
 
+function addConsultTest() {
+  const db = Store.getDB();
+  const selectedTest = document.getElementById('rx-test').value;
+  const custom = selectedTest === '__custom__';
+  const catalogTest = db.diagnosticTestCatalog.find(test => test.id === selectedTest);
+  const name = custom
+    ? document.getElementById('rx-custom-test-name').value.trim()
+    : catalogTest && catalogTest.name;
+  if (!name) {
+    App.toast('Select a catalog test or enter a custom test name.', 'error');
+    return;
+  }
+  rxTests.push({
+    name,
+    category: catalogTest ? catalogTest.category : 'Other',
+    preparation: document.getElementById('rx-test-preparation').value.trim()
+  });
+  document.getElementById('rx-test').value = '';
+  document.getElementById('rx-test-preparation').value = '';
+  document.getElementById('rx-custom-test-name').value = '';
+  selectConsultTest();
+  renderConsultTests();
+  savePrescriptionDraft();
+}
+
+function removeConsultTest(index) {
+  rxTests.splice(index, 1);
+  renderConsultTests();
+  savePrescriptionDraft();
+}
+
+function renderConsultTests() {
+  const list = document.getElementById('consult-rx-tests');
+  list.innerHTML = rxTests.map((test, index) => `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; border:1px solid var(--border-color); border-radius:var(--radius-md); padding:0.6rem;">
+      <div><strong>${escapeHtml(test.name)}</strong>${test.preparation ? `<div style="font-size:0.83rem;">${escapeHtml(test.preparation)}</div>` : ''}</div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="removeConsultTest(${index})">Remove</button>
+    </div>
+  `).join('');
+}
+
 async function submitConsultPrescription(event) {
   event.preventDefault();
   const db = Store.getDB();
@@ -335,8 +430,8 @@ async function submitConsultPrescription(event) {
     App.toast('End the consultation before submitting its prescription.', 'error');
     return;
   }
-  if (!rxItems.length) {
-    App.toast('Add at least one medicine before submitting.', 'error');
+  if (!rxItems.length && !rxTests.length) {
+    App.toast('Add at least one medicine or medical test before submitting.', 'error');
     return;
   }
   const diagnosis = document.getElementById('rx-diagnosis').value.trim();
@@ -378,6 +473,7 @@ async function submitConsultPrescription(event) {
     bmdcNo: doctorUser.bmdcNo,
     diagnosis,
     medicines: rxItems,
+    tests: rxTests,
     advice,
     allergyOverrideReason: overrideReason,
     issuedAt,
