@@ -165,7 +165,9 @@
           <td>
             ${u.status === 'Suspended'
               ? `<button class="btn btn-soft btn-sm" onclick="toggleSuspend('${u.id}', false)">Reactivate</button>`
-              : `<button class="btn btn-danger-outline btn-sm" onclick="toggleSuspend('${u.id}', true)">Suspend</button>`
+              : ['Verified', 'Approved'].includes(u.status)
+                ? `<button class="btn btn-danger-outline btn-sm" onclick="toggleSuspend('${u.id}', true)">Suspend</button>`
+                : '<span style="color:var(--text-muted);">Unavailable</span>'
             }
           </td>
         </tr>
@@ -230,18 +232,25 @@
       const db = Store.getDB();
       const user = db.users.find(u => u.id === userId);
       if (!user) return;
+      const canSuspend = user.role === 'doctor' ? user.status === 'Approved' : user.status === 'Verified';
+      if ((suspend && !canSuspend) || (!suspend && user.status !== 'Suspended')) {
+        App.toast('This account status cannot be changed by this action.', 'error');
+        return;
+      }
 
       let reason = 'Reactivated by Administrator';
       if (suspend) {
-        reason = prompt('Enter mandatory suspension reason (UC-08):');
+        reason = (prompt('Enter mandatory suspension reason (UC-08):') || '').trim();
         if (!reason) return;
         user.status = 'Suspended';
-        // Cancel future appointments if doctor is suspended (UC-08 Line 2)
-        if (user.role === 'doctor') {
-          db.appointments.forEach(a => {
-            if (a.doctorId === user.id && a.status === 'Confirmed') a.status = 'Cancelled';
-          });
-        }
+        db.appointments.forEach(appointment => {
+          const participant = user.role === 'doctor'
+            ? appointment.doctorId === user.id
+            : appointment.patientId === user.id;
+          if (participant && ['Requested', 'Confirmed'].includes(appointment.status)) {
+            appointment.status = 'Cancelled';
+          }
+        });
       } else {
         user.status = user.role === 'doctor' ? 'Approved' : 'Verified';
       }

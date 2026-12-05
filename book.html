@@ -43,7 +43,7 @@
           <!-- 3. Reason / Symptoms -->
           <div class="form-group">
             <label class="form-label" for="booking-reason">3. Reason / Symptoms *</label>
-            <textarea id="booking-reason" class="form-control" rows="3" placeholder="Describe your symptoms, duration, and any current fever or pain..." required>Mild fever and dry cough for 3 days; no breathing difficulty.</textarea>
+            <textarea id="booking-reason" class="form-control" rows="3" placeholder="Describe your symptoms, duration, and any current fever or pain..." required></textarea>
           </div>
 
           <!-- 4. Add report references; file bytes are not uploaded. -->
@@ -187,13 +187,15 @@
 
     function handleReportAttach(e) {
       const file = e.target.files[0];
+      e.target.value = '';
       if (!file) return;
       if (attachedReports.length >= 5) {
         App.toast('Maximum 5 lab reports allowed per appointment (FR-04).', 'error');
         return;
       }
-      if (file.size > 5 * 1024 * 1024) {
-        App.toast('File exceeds 5 MB maximum limit.', 'error');
+      const validationError = App.validateReportFile(file);
+      if (validationError) {
+        App.toast(validationError, 'error');
         return;
       }
       attachedReports.push(file.name);

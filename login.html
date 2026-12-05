@@ -109,12 +109,12 @@
               </div>
               <div class="form-group">
                 <label class="form-label">10/13/17-Digit NID Number *</label>
-                <input type="text" id="reg-nid" class="form-control" placeholder="NID Number" />
+                <input type="text" id="reg-nid" class="form-control" inputmode="numeric" maxlength="17" placeholder="NID Number" />
               </div>
             </div>
             <div id="minor-guardian-box" class="form-group" style="display:none; background:var(--warning-bg); padding:0.75rem; border-radius:var(--radius-md);">
               <label class="form-label">Parent/Guardian NID (Required for Minors under 18 - BR-02) *</label>
-              <input type="text" id="reg-guardian-nid" class="form-control" placeholder="Parent/Guardian NID Number" />
+              <input type="text" id="reg-guardian-nid" class="form-control" inputmode="numeric" maxlength="17" placeholder="Parent/Guardian NID Number" />
             </div>
           </div>
 
@@ -141,7 +141,10 @@
               </div>
               <div class="form-group">
                 <label class="form-label">Consultation Fee (BDT) *</label>
-                <input type="number" id="reg-fee" class="form-control" value="700" min="100" />
+                <input type="number" id="reg-fee" class="form-control" value="39000" min="100" />
+                <div style="font-size:0.78rem; color:var(--text-muted); margin-top:0.25rem;">
+                  Suggested starting fee: BDT 39,000. You can enter a different amount.
+                </div>
               </div>
             </div>
           </div>
@@ -187,6 +190,7 @@
       await Store.ready;
       App.initNavigation('login');
       App.renderFooter();
+      if (App.getQueryParam('redirect') === 'passport.html') selectLoginRole('doctor');
     });
 
     function selectLoginRole(role) {
@@ -261,9 +265,11 @@
 
     function checkMinorRule() {
       const dobVal = document.getElementById('reg-dob').value;
-      if (!dobVal) return;
-      const age = (Date.now() - new Date(dobVal).getTime()) / (1000 * 60 * 60 * 24 * 365.25);
-      document.getElementById('minor-guardian-box').style.display = age < 18 ? 'block' : 'none';
+      const age = Store.calculateAge(dobVal);
+      const guardianBox = document.getElementById('minor-guardian-box');
+      const isMinor = age !== null && age < 18;
+      guardianBox.style.display = isMinor ? 'block' : 'none';
+      if (!isMinor) document.getElementById('reg-guardian-nid').value = '';
     }
 
     function handleRegStep1(e) {
@@ -274,12 +280,22 @@
       const dob = document.getElementById('reg-dob').value;
       const nidNo = document.getElementById('reg-nid').value.trim();
       const guardianNid = document.getElementById('reg-guardian-nid').value.trim();
+      const age = Store.calculateAge(dob);
+      const validNid = value => /^(?:\d{10}|\d{13}|\d{17})$/.test(value);
       if (regRole === 'patient' && (!dob || !nidNo)) {
         App.toast('Enter your date of birth and NID number to register as a patient.', 'error');
         return;
       }
-      if (regRole === 'patient' && (Date.now() - new Date(dob).getTime()) / (1000 * 60 * 60 * 24 * 365.25) < 18 && !guardianNid) {
-        App.toast('A parent or guardian NID is required for patients under 18.', 'error');
+      if (regRole === 'patient' && age === null) {
+        App.toast('Enter a valid date of birth that is not in the future.', 'error');
+        return;
+      }
+      if (regRole === 'patient' && !validNid(nidNo)) {
+        App.toast('Enter a 10, 13, or 17 digit NID number.', 'error');
+        return;
+      }
+      if (regRole === 'patient' && age < 18 && !validNid(guardianNid)) {
+        App.toast('A valid 10, 13, or 17 digit parent or guardian NID is required for patients under 18.', 'error');
         return;
       }
       if (regRole === 'doctor' && (
@@ -306,7 +322,7 @@
         experienceYears: 0,
         gender: '',
         languages: ['Bangla', 'English'],
-        feeBDT: Number(document.getElementById('reg-fee').value) || 700,
+        feeBDT: Number(document.getElementById('reg-fee').value) || 39000,
         modes: ['Video Call', 'Audio Call', 'Text Chat'],
         bio: 'BMDC registered practitioner on MediConnect BD.'
       };

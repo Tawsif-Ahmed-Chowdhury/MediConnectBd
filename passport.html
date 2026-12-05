@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shared Care Passport | MediConnect BD</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-navbar" class="navbar"></header>
+
+  <main class="container">
+    <div style="margin-bottom:1.25rem;">
+      <h1 style="font-size:1.5rem; font-weight:700;">Shared Care Passport</h1>
+      <p style="color:var(--text-secondary); font-size:0.9rem; margin-top:0.35rem;">
+        Patient-selected information shared with your verified MediConnect account.
+      </p>
+    </div>
+    <div id="passport-status" class="card" role="status">Checking secure access…</div>
+    <div id="passport-content" style="display:none;">
+      <section class="card" style="margin-bottom:1rem;">
+        <div style="display:flex; justify-content:space-between; gap:1rem; flex-wrap:wrap; align-items:flex-start;">
+          <div>
+            <h2 id="passport-patient-name" style="font-size:1.2rem;"></h2>
+            <div id="passport-patient-details" style="font-size:0.88rem; color:var(--text-secondary); margin-top:0.3rem;"></div>
+          </div>
+          <span id="passport-expiry" class="badge badge-warning"></span>
+        </div>
+      </section>
+      <div id="passport-health-profile"></div>
+      <div id="passport-records"></div>
+      <div id="passport-prescriptions"></div>
+      <div id="passport-consultations"></div>
+    </div>
+  </main>
+
+  <footer id="app-footer" class="footer"></footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/cloud-store.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    let sharedPassport = null;
+
+    function preservePassportToken() {
+      const token = new URLSearchParams(window.location.hash.slice(1)).get('token');
+      if (token) {
+        sessionStorage.setItem('mediconnect.healthPassportToken', token);
+        history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      }
+    }
+
+    preservePassportToken();
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      await Store.ready;
+      const doctor = App.requireAuth(['doctor']);
+      if (!doctor) return;
+      App.initNavigation('passport');
+      App.renderFooter();
+
+      const token = sessionStorage.getItem('mediconnect.healthPassportToken');
+      sessionStorage.removeItem('mediconnect.healthPassportToken');
+      if (!token || !/^[0-9a-f]{64}$/.test(token)) {
+        showPassportError('Open the private Care Passport link or scan its QR code while signed in as a doctor.');
+        return;
+      }
+
+      try {
+        const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+        const tokenHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+        sharedPassport = await Store.getSharedHealthPassport(tokenHash);
+        renderPassport(sharedPassport);
+      } catch (error) {
+        showPassportError(error.message || 'This link is invalid, expired, revoked, or assigned to another doctor.');
+      }
+    });
+
+    function showPassportError(message) {
+      const status = document.getElementById('passport-status');
+      status.textContent = message;
+      status.style.borderColor = 'var(--danger)';
+      status.style.color = 'var(--danger)';
+    }
+
+    function displayList(value) {
+      if (!Array.isArray(value) || value.length === 0) return '<span style="color:var(--text-muted);">Not provided</span>';
+      return value.map(item => `<span>${App.escapeHtml(item)}</span>`).join(', ');
+    }
+
+    function renderPassport(data) {
+      const patient = data.patient || {};
+      const esc = App.escapeHtml;
+      const status = document.getElementById('passport-status');
+      status.style.display = 'none';
+      document.getElementById('passport-content').style.display = 'block';
+      document.getElementById('passport-patient-name').textContent = patient.full_name || 'Patient';
+      const details = [patient.date_of_birth ? `Date of birth: ${patient.date_of_birth}` : '', patient.gender || '']
+        .filter(Boolean).join(' • ');
+      document.getElementById('passport-patient-details').textContent = details;
+      document.getElementById('passport-expiry').textContent = `Access expires ${App.formatDateTime(data.expires_at)}`;
+
+      const health = data.health_profile;
+      document.getElementById('passport-health-profile').innerHTML = health ? `
+        <section class="card" style="margin-bottom:1rem;">
+          <h2 style="font-size:1.1rem; margin-bottom:0.8rem;">Medical Summary</h2>
+          <div class="grid-2">
+            <div><strong>Blood group</strong><div>${esc(health.blood_group || 'Not provided')}</div></div>
+            <div><strong>Allergies</strong><div>${displayList(health.allergies)}</div></div>
+            <div><strong>Conditions</strong><div>${displayList(health.conditions)}</div></div>
+            <div><strong>Active medications</strong><div>${displayList(health.active_medications)}</div></div>
+          </div>
+        </section>
+      ` : '';
+
+      const records = data.records || [];
+      document.getElementById('passport-records').innerHTML = records.length ? `
+        <section class="card" style="margin-bottom:1rem;">
+          <h2 style="font-size:1.1rem; margin-bottom:0.8rem;">Shared Medical Records</h2>
+          <div style="display:flex; flex-direction:column; gap:0.65rem;">
+            ${records.map(record => `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; border:1px solid var(--border-color); border-radius:var(--radius-md); padding:0.75rem;">
+                <div>
+                  <strong>${esc(record.title)}</strong>
+                  <div style="font-size:0.83rem; color:var(--text-secondary);">${record.record_date ? esc(App.formatDate(record.record_date)) : 'Date not provided'}</div>
+                  ${record.legacy_reference ? '<div style="font-size:0.8rem; color:var(--text-muted);">Legacy reference only; the original file is not available.</div>' : ''}
+                </div>
+                ${record.storage_path ? `<button type="button" class="btn btn-soft btn-sm" onclick="openSharedHealthRecord('${esc(record.id)}')">Open private file</button>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      ` : '';
+
+      const prescriptions = data.prescriptions || [];
+      document.getElementById('passport-prescriptions').innerHTML = prescriptions.length ? `
+        <section class="card" style="margin-bottom:1rem;">
+          <h2 style="font-size:1.1rem; margin-bottom:0.8rem;">Shared Prescriptions</h2>
+          ${prescriptions.map(prescription => `
+            <article style="border-top:1px solid var(--border-color); padding:0.85rem 0;">
+              <div style="display:flex; justify-content:space-between; gap:0.75rem; flex-wrap:wrap;">
+                <strong>${esc(prescription.rx_number)} — ${esc(prescription.diagnosis)}</strong>
+                <span>${esc(App.formatDate(prescription.issued_at))} · ${esc(prescription.status)}</span>
+              </div>
+              ${(prescription.medicines || []).length ? `<div style="margin-top:0.6rem;"><strong>Medicines</strong><ul>${prescription.medicines.map(medicine => `
+                <li>${esc(medicine.name)} — ${esc(medicine.dosage || '')}${medicine.instruction ? `, ${esc(medicine.instruction)}` : ''}${medicine.duration ? `, ${esc(medicine.duration)}` : ''}</li>
+              `).join('')}</ul></div>` : ''}
+              ${(prescription.tests || []).length ? `<div style="margin-top:0.6rem;"><strong>Tests</strong><ul>${prescription.tests.map(test => `
+                <li>${esc(test.name)}${test.preparation ? ` — ${esc(test.preparation)}` : ''}</li>
+              `).join('')}</ul></div>` : ''}
+              ${prescription.advice ? `<div style="margin-top:0.5rem;"><strong>Advice</strong><div>${esc(prescription.advice)}</div></div>` : ''}
+            </article>
+          `).join('')}
+        </section>
+      ` : '';
+
+      const consultations = data.consultations || [];
+      document.getElementById('passport-consultations').innerHTML = consultations.length ? `
+        <section class="card" style="margin-bottom:1rem;">
+          <h2 style="font-size:1.1rem; margin-bottom:0.8rem;">Shared Consultations</h2>
+          ${consultations.map(consultation => `
+            <article style="border-top:1px solid var(--border-color); padding:0.85rem 0;">
+              <strong>${esc(consultation.status)}${consultation.starts_at ? ` — ${esc(App.formatDateTime(consultation.starts_at))}` : ''}</strong>
+              ${consultation.reason ? `<div style="margin-top:0.4rem;"><strong>Reason</strong><div>${esc(consultation.reason)}</div></div>` : ''}
+              ${consultation.clinical_notes ? `<div style="margin-top:0.4rem;"><strong>Clinical notes</strong><div>${esc(consultation.clinical_notes)}</div></div>` : ''}
+            </article>
+          `).join('')}
+        </section>
+      ` : '';
+    }
+
+    async function openSharedHealthRecord(recordId) {
+      const record = (sharedPassport && sharedPassport.records || []).find(item => item.id === recordId);
+      if (!record || !record.storage_path) return;
+      const popup = window.open('about:blank', '_blank');
+      if (!popup) {
+        App.toast('Allow pop-ups to open the private report.', 'error');
+        return;
+      }
+      popup.opener = null;
+      try {
+        popup.location = await Store.createSignedHealthRecordUrl(record.storage_path);
+      } catch (error) {
+        popup.close();
+        App.toast(`Could not open private report: ${error.message}`, 'error');
+      }
+    }
+  </script>
+</body>
+</html>

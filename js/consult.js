@@ -457,9 +457,8 @@ async function submitConsultPrescription(event) {
   const now = new Date();
   const rxNo = `RX-${now.getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
   const verificationCode = `CODE-${Math.floor(1000 + Math.random() * 9000)}`;
-  const age = patientUser.dob
-    ? Math.max(0, Math.floor((Date.now() - new Date(patientUser.dob).getTime()) / (365.25 * 24 * 60 * 60 * 1000)))
-    : 'Unknown';
+  const age = Store.calculateAge(patientUser.dob);
+  const shortGender = patientUser.gender === 'Female' ? 'F' : patientUser.gender === 'Male' ? 'M' : '';
   const issuedAt = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Dhaka' });
   const prescription = {
     rxNo,
@@ -467,7 +466,7 @@ async function submitConsultPrescription(event) {
     appointmentId: appt.id,
     patientId: patientUser.id,
     patientName: patientUser.fullName,
-    patientAgeGender: `${age}, ${patientUser.gender === 'Female' ? 'F' : 'M'}`,
+    patientAgeGender: `${age === null ? 'Unknown' : age}${shortGender ? `, ${shortGender}` : ''}`,
     doctorId: doctorUser.id,
     doctorName: doctorUser.fullName,
     bmdcNo: doctorUser.bmdcNo,

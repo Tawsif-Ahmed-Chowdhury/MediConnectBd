@@ -19,7 +19,7 @@ The linked Cloud project is `ksmgeuszgacfmpvgzwer`. Apply future migrations with
 npx supabase db push --linked
 ```
 
-The migrations create the schema, RLS policies, consultation RPCs, safe public prescription verification, Realtime publication entries, and medicine catalog seed rows. The `seed.sql` file can also be run repeatedly in the Supabase SQL Editor.
+The migrations create the schema, RLS policies, consultation RPCs, safe public prescription verification, Realtime publication entries, and curated medicine and diagnostic-test catalogs. The catalogs are not exhaustive; doctors can add custom non-controlled medicines and custom tests to a signed prescription. The Care Passport migration adds a private `patient-health-records` Storage bucket for PDF, JPG, and PNG files up to 5 MB. Existing report metadata is migrated as reference-only records because those old files were never stored. The `seed.sql` file can also be run repeatedly in the Supabase SQL Editor.
 
 ## First administrator
 
@@ -37,7 +37,9 @@ Do not expose database passwords, access tokens, or service-role keys. Administr
 
 - The publishable key is public by design. RLS and database-side transition functions enforce account and appointment access.
 - Existing browser-only demo records are not imported into Supabase; the former demo logins are not cloud accounts.
-- The app records report filenames and appointment attachment names; it does not upload the actual files to Supabase Storage.
+- Care Passport access is limited to the approved doctor selected by the patient and the records individually selected for that share. Share tokens are stored as hashes, expire within 30 days, and can be revoked. File links are short-lived; revocation cannot erase information already viewed, downloaded, or copied.
+- Appointment attachment names remain metadata only. Older report references also have no underlying file; newly uploaded Care Passport reports are stored privately.
+- Medical catalogs are common selections, not clinical guidance. Doctors remain responsible for verifying each medicine and test order; controlled medicines are blocked.
 - The consultation room currently provides status and chat UI, not live audio/video transport.
 - Medicine reminders run only while the site is open in a browser.
 - Do not use real patient information until the full deployment, account-verification process, document storage, and production security controls have been independently reviewed.

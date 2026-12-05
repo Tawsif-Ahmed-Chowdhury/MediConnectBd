@@ -51,6 +51,7 @@ const App = {
       linksHtml = `
         <a href="schedule.html" class="${activePage === 'schedule' ? 'active' : ''}">My Schedule</a>
         ${activeAppt ? `<a href="consult.html?id=${activeAppt.id}" class="${activePage === 'consult' ? 'active' : ''}">Consultation Room</a>` : ''}
+        <a href="passport.html" class="${activePage === 'passport' ? 'active' : ''}">Care Passport</a>
         <a href="verify.html" class="${activePage === 'verify' ? 'active' : ''}">Verify Rx</a>
       `;
       rightHtml = `
@@ -156,6 +157,18 @@ const App = {
     return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[char]));
+  },
+
+  validateReportFile(file) {
+    const allowedExtensions = /\.(pdf|jpe?g|png)$/i;
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+    if (!allowedExtensions.test(file.name) || (file.type && !allowedTypes.includes(file.type))) {
+      return 'Choose a PDF, JPG, or PNG report.';
+    }
+    if (!file.size || file.size > 5 * 1024 * 1024) {
+      return 'Report must be non-empty and no larger than 5 MB.';
+    }
+    return null;
   },
 
   getQueryParam(name) {

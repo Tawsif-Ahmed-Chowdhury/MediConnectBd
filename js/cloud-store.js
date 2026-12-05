@@ -63,6 +63,10 @@ const Store = {
       this.client.from('doctor_slots').select('*').order('starts_at'),
       this.client.from('appointments').select('*').order('created_at', { ascending: false }),
       this.client.from('prescriptions').select('*').order('issued_at', { ascending: false }),
+      this.client.from('health_records').select('*').order('created_at', { ascending: false }),
+      this.client.from('health_record_shares')
+        .select('id,patient_id,doctor_id,include_health_profile,record_ids,prescription_ids,appointment_ids,expires_at,revoked_at,last_accessed_at,created_at')
+        .order('created_at', { ascending: false }),
       this.client.from('medicine_corner_items').select('*').order('created_at', { ascending: false }),
       this.client.from('medicine_catalog').select('*').order('brand'),
       this.client.from('diagnostic_test_catalog').select('*').order('name'),
@@ -70,7 +74,7 @@ const Store = {
     ]);
     const tableNames = [
       'profiles', 'patient_profiles', 'doctor_profiles', 'health_profiles', 'doctor_slots',
-      'appointments', 'prescriptions', 'medicine_corner_items', 'medicine_catalog',
+      'appointments', 'prescriptions', 'health_records', 'health_record_shares', 'medicine_corner_items', 'medicine_catalog',
       'diagnostic_test_catalog', 'audit_logs'
     ];
     results.forEach((result, index) => {
@@ -79,7 +83,8 @@ const Store = {
 
     const [
       profilesResult, patientsResult, doctorsResult, healthResult, slotsResult,
-      appointmentsResult, prescriptionsResult, medicineResult, catalogResult, testCatalogResult, auditResult
+      appointmentsResult, prescriptionsResult, recordsResult, sharesResult, medicineResult,
+      catalogResult, testCatalogResult, auditResult
     ] = results;
     const profiles = profilesResult.data || [];
     const patients = this.indexBy(patientsResult.data || [], 'id');
@@ -179,6 +184,33 @@ const Store = {
         status: prescription.status
       };
     });
+
+    db.healthRecords = (recordsResult.data || []).map(record => ({
+      id: record.id,
+      patientId: record.patient_id,
+      recordType: record.record_type,
+      title: record.title,
+      recordDate: record.record_date || '',
+      fileName: record.file_name,
+      contentType: record.content_type || '',
+      sizeBytes: record.size_bytes,
+      storagePath: record.storage_path,
+      legacyReference: record.legacy_reference,
+      createdAt: record.created_at
+    }));
+    db.healthRecordShares = (sharesResult.data || []).map(share => ({
+      id: share.id,
+      patientId: share.patient_id,
+      doctorId: share.doctor_id,
+      includeHealthProfile: share.include_health_profile,
+      recordIds: share.record_ids || [],
+      prescriptionIds: share.prescription_ids || [],
+      appointmentIds: share.appointment_ids || [],
+      expiresAt: share.expires_at,
+      revokedAt: share.revoked_at,
+      lastAccessedAt: share.last_accessed_at,
+      createdAt: share.created_at
+    }));
 
     const prescriptionById = this.indexBy(db.prescriptions, 'id');
     db.medicineCorner = (medicineResult.data || []).map(item => {
@@ -693,6 +725,100 @@ const Store = {
     return Array.isArray(data) ? data[0] || null : data;
   },
 
+  async uploadHealthRecord(file, recordDate) {
+    const user = this.sessionUser;
+    if (!user || user.role !== 'patient') throw new Error('Sign in as a patient to upload a health record.');
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+    const extension = String(file.name || '').split('.').pop().toLowerCase();
+    const allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png'];
+    const contentType = file.type || ({
+      pdf: 'application/pdf',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      png: 'image/png'
+    })[extension];
+    if (!file.size || file.size > 5 * 1024 * 1024 ||
+      !allowedExtensions.includes(extension) || !allowedTypes.includes(contentType) ||
+      (file.type && !allowedTypes.includes(file.type))) {
+      throw new Error('Choose a non-empty PDF, JPG, or PNG file no larger than 5 MB.');
+    }
+
+    const id = this.createId();
+    const storagePath = `${user.id}/${id}/report.${extension}`;
+    const bucket = this.client.storage.from('patient-health-records');
+    const { error: uploadError } = await bucket.upload(storagePath, file, {
+      contentType,
+      upsert: false
+    });
+    if (uploadError) throw uploadError;
+
+    let record;
+    try {
+      record = await this.must(this.client.from('health_records').insert({
+        id,
+        patient_id: user.id,
+        record_type: 'lab_report',
+        title: file.name,
+        record_date: recordDate || null,
+        file_name: file.name,
+        content_type: contentType,
+        size_bytes: file.size,
+        storage_path: storagePath,
+        legacy_reference: false
+      }).select('*').single());
+    } catch (error) {
+      const { error: cleanupError } = await bucket.remove([storagePath]);
+      if (cleanupError) {
+        throw new Error(`${error.message} The uploaded file could not be cleaned up: ${cleanupError.message}`);
+      }
+      throw error;
+    }
+    try {
+      await this.refresh();
+    } catch (error) {
+      this.reportError('Report uploaded, but record history could not be refreshed', error);
+    }
+    return record;
+  },
+
+  async createSignedHealthRecordUrl(storagePath) {
+    const { data, error } = await this.client.storage
+      .from('patient-health-records')
+      .createSignedUrl(storagePath, 60);
+    if (error) throw error;
+    if (!data || !data.signedUrl) throw new Error('Supabase did not return a secure document link.');
+    return data.signedUrl;
+  },
+
+  async createHealthPassportShare(share) {
+    const { data, error } = await this.client.rpc('create_health_passport_share', {
+      target_doctor_id: share.doctorId,
+      target_include_health_profile: share.includeHealthProfile,
+      target_record_ids: share.recordIds,
+      target_prescription_ids: share.prescriptionIds,
+      target_appointment_ids: share.appointmentIds,
+      target_token_hash: share.tokenHash,
+      target_expires_at: share.expiresAt
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async getSharedHealthPassport(tokenHash) {
+    const { data, error } = await this.client.rpc('get_shared_health_passport', {
+      target_token_hash: tokenHash
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async revokeHealthPassportShare(shareId) {
+    const { error } = await this.client.rpc('revoke_health_passport_share', {
+      target_share_id: shareId
+    });
+    if (error) throw error;
+  },
+
   async must(query) {
     const { data, error } = await query;
     if (error) throw error;
@@ -790,12 +916,26 @@ const Store = {
     }).format(new Date(value));
   },
 
+  calculateAge(dob) {
+    if (!dob) return null;
+    const [birthYear, birthMonth, birthDay] = String(dob).split('-').map(Number);
+    if (!birthYear || !birthMonth || !birthDay) return null;
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Dhaka',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date());
+    const today = Object.fromEntries(parts.map(part => [part.type, Number(part.value)]));
+    let age = today.year - birthYear;
+    if (today.month < birthMonth || (today.month === birthMonth && today.day < birthDay)) age -= 1;
+    return age < 0 ? null : age;
+  },
+
   ageGender(dob, gender) {
-    const age = dob
-      ? Math.max(0, Math.floor((Date.now() - new Date(dob).getTime()) / (365.25 * 24 * 60 * 60 * 1000)))
-      : 'Unknown';
+    const age = this.calculateAge(dob);
     const shortGender = gender === 'Female' ? 'F' : gender === 'Male' ? 'M' : '';
-    return `${age}${shortGender ? `, ${shortGender}` : ''}`;
+    return `${age === null ? 'Unknown' : age}${shortGender ? `, ${shortGender}` : ''}`;
   },
 
   initials(name) {
@@ -833,6 +973,8 @@ function StoreEmptyDatabase() {
   return {
     users: [],
     healthProfiles: {},
+    healthRecords: [],
+    healthRecordShares: [],
     slots: [],
     appointments: [],
     prescriptions: [],

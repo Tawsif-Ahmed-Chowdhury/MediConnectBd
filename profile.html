@@ -60,13 +60,16 @@
 
         <hr style="border:none; border-top:1px solid var(--border-color); margin:1.35rem 0;" />
 
-        <!-- Report references only; document bytes are not uploaded to Supabase Storage. -->
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
-          <h3 style="font-size:1rem;">Lab Report References (≤ 5 MB)</h3>
+          <h3 style="font-size:1rem;">Medical Records (≤ 5 MB)</h3>
           <label class="btn btn-soft btn-sm" style="cursor:pointer;">
             + Upload Report
             <input type="file" accept=".pdf,.jpg,.jpeg,.png" style="display:none;" onchange="uploadLabReport(event)" />
           </label>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="record-date">Report date (optional)</label>
+          <input type="date" id="record-date" class="form-control" />
         </div>
         <div id="reports-list" style="display:flex; flex-direction:column; gap:0.5rem;"></div>
       </section>
@@ -83,6 +86,63 @@
         <div id="appointments-list" style="display:flex; flex-direction:column; gap:0.85rem;"></div>
       </section>
     </div>
+
+    <section class="card" style="margin-top:1.25rem;">
+      <div style="margin-bottom:1rem;">
+        <h2 style="font-size:1.15rem;">Share your Care Passport</h2>
+        <p style="color:var(--text-secondary); font-size:0.875rem; margin-top:0.35rem;">
+          Choose a verified MediConnect doctor and the specific information they may view. Access expires automatically and can be revoked at any time.
+        </p>
+      </div>
+      <form onsubmit="createPassportShare(event)">
+        <div class="grid-2" style="align-items:start;">
+          <div>
+            <div class="form-group">
+              <label class="form-label" for="passport-doctor">Verified doctor</label>
+              <select id="passport-doctor" class="form-control" required></select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="passport-expiry">Access duration</label>
+              <select id="passport-expiry" class="form-control">
+                <option value="1">1 day</option>
+                <option value="7" selected>7 days</option>
+                <option value="30">30 days</option>
+              </select>
+            </div>
+            <label style="display:flex; align-items:flex-start; gap:0.55rem; margin:0.75rem 0 1rem;">
+              <input type="checkbox" id="passport-include-profile" />
+              <span><strong>Medical summary</strong><br /><span style="font-size:0.82rem; color:var(--text-secondary);">Blood group, allergies, conditions, and active medications</span></span>
+            </label>
+            <button type="submit" class="btn btn-primary">Create secure share link</button>
+          </div>
+          <div>
+            <h3 style="font-size:0.95rem; margin-bottom:0.5rem;">Choose records</h3>
+            <div id="passport-record-options" style="display:flex; flex-direction:column; gap:0.5rem;"></div>
+            <h3 style="font-size:0.95rem; margin:1rem 0 0.5rem;">Choose prescriptions</h3>
+            <div id="passport-prescription-options" style="display:flex; flex-direction:column; gap:0.5rem;"></div>
+            <h3 style="font-size:0.95rem; margin:1rem 0 0.5rem;">Choose consultations</h3>
+            <div id="passport-consultation-options" style="display:flex; flex-direction:column; gap:0.5rem;"></div>
+          </div>
+        </div>
+      </form>
+
+      <div id="passport-share-result" class="card" style="display:none; margin-top:1rem; background:#F8FAFC;">
+        <h3 style="font-size:1rem; margin-bottom:0.5rem;">Share link created</h3>
+        <p style="font-size:0.83rem; color:var(--text-secondary); margin-bottom:0.75rem;">
+          The link contains a private access token. Send it only to the selected doctor. It will not be shown again after you leave this page.
+        </p>
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+          <input id="passport-share-link" class="form-control" readonly aria-label="Care Passport share link" style="flex:1; min-width:250px;" />
+          <button type="button" class="btn btn-soft" onclick="copyPassportLink()">Copy link</button>
+        </div>
+        <div style="margin-top:0.75rem;"><img id="passport-share-qr" alt="QR code for the private Care Passport link" style="width:220px; height:220px; image-rendering:pixelated;" /></div>
+      </div>
+
+      <div style="margin-top:1.25rem;">
+        <h3 style="font-size:1rem; margin-bottom:0.6rem;">Your share access</h3>
+        <div id="passport-share-list" style="display:flex; flex-direction:column; gap:0.5rem;"></div>
+      </div>
+    </section>
   </main>
 
   <footer id="app-footer" class="footer"></footer>
@@ -91,6 +151,7 @@
   <script src="js/supabase-config.js"></script>
   <script src="js/cloud-store.js"></script>
   <script src="js/app.js"></script>
+  <script type="module" src="js/passport-qr.js"></script>
   <script>
     let patientUser = null;
 
@@ -125,21 +186,29 @@
       document.getElementById('hp-conditions').value = (hp.conditions || []).join(', ');
       document.getElementById('hp-meds').value = (hp.activeMedications || []).join(', ');
 
+      const records = (db.healthRecords || []).filter(record => record.patientId === patientUser.id);
       const repList = document.getElementById('reports-list');
       const esc = App.escapeHtml;
-      if (!hp.reports || hp.reports.length === 0) {
-        repList.innerHTML = '<div style="color:var(--text-muted); font-size:0.85rem;">No diagnostic reports uploaded yet.</div>';
+      if (records.length === 0) {
+        repList.innerHTML = '<div style="color:var(--text-muted); font-size:0.85rem;">No medical records uploaded yet.</div>';
       } else {
-        repList.innerHTML = hp.reports.map(r => `
-          <div style="display:flex; justify-content:space-between; align-items:center; padding:0.6rem 0.8rem; background:#F8FAFC; border:1px solid var(--border-color); border-radius:var(--radius-md); font-size:0.875rem;">
-            <div>
-              <strong>📄 ${esc(r.name)}</strong>
-              <span style="color:var(--text-muted); font-size:0.8rem; margin-left:0.4rem;">(${esc(r.sizeKB)} KB • ${esc(r.uploadedAt)})</span>
+        repList.innerHTML = records.map(record => {
+          const date = record.recordDate ? App.formatDate(record.recordDate) : App.formatDate(record.createdAt);
+          const size = record.sizeBytes ? `${Math.max(1, Math.round(record.sizeBytes / 1024))} KB` : '';
+          return `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; padding:0.6rem 0.8rem; background:#F8FAFC; border:1px solid var(--border-color); border-radius:var(--radius-md); font-size:0.875rem;">
+              <div>
+                <strong>${esc(record.title)}</strong>
+                <div style="color:var(--text-muted); font-size:0.8rem;">${esc(date)}${size ? ` • ${esc(size)}` : ''}</div>
+                ${record.legacyReference ? '<div style="color:var(--text-muted); font-size:0.78rem;">Older reference only; the original file was not stored.</div>' : ''}
+              </div>
+              ${record.legacyReference ? '<span class="badge badge-neutral">Reference only</span>' : `<button type="button" class="btn btn-soft btn-sm" onclick="openHealthRecord('${esc(record.id)}')">Open file</button>`}
             </div>
-            <span class="badge badge-neutral">Reference only</span>
-          </div>
-        `).join('');
+          `;
+        }).join('');
       }
+      renderPassportOptions(db);
+      renderPassportShares(db);
     }
 
     async function saveHealthProfile(e) {
@@ -155,34 +224,215 @@
       db.healthProfiles[patientUser.id].allergies = splitClean(document.getElementById('hp-allergies').value);
       db.healthProfiles[patientUser.id].conditions = splitClean(document.getElementById('hp-conditions').value);
       db.healthProfiles[patientUser.id].activeMedications = splitClean(document.getElementById('hp-meds').value);
-      db.healthProfiles[patientUser.id].updatedAt = '2026-11-22 (UTC+6)';
+      db.healthProfiles[patientUser.id].updatedAt = new Date().toISOString();
 
       if (!await Store.saveDB(db)) return;
       App.toast('Health Profile saved to your account.', 'success');
     }
 
     async function uploadLabReport(e) {
-      const file = e.target.files[0];
+      const input = e.target;
+      const file = input.files[0];
+      input.value = '';
       if (!file) return;
-      if (file.size > 5 * 1024 * 1024) {
-        App.toast('Report must be PDF, JPG, or PNG ≤ 5 MB (FR-07).', 'error');
+      const validationError = App.validateReportFile(file);
+      if (validationError) {
+        App.toast(`${validationError} (FR-07).`, 'error');
         return;
       }
 
-      const db = Store.getDB();
-      if (!db.healthProfiles[patientUser.id]) {
-        db.healthProfiles[patientUser.id] = { patientId: patientUser.id, bloodGroup: 'B+', allergies: [], conditions: [], activeMedications: [], reports: [] };
+      try {
+        await Store.uploadHealthRecord(file, document.getElementById('record-date').value);
+        loadProfileData();
+        App.toast(`${file.name} uploaded to your private health records.`, 'success');
+      } catch (error) {
+        App.toast(`Could not upload report: ${error.message}`, 'error');
       }
-      db.healthProfiles[patientUser.id].reports.unshift({
-        id: 'rep-' + Date.now(),
-        name: file.name,
-        type: file.type,
-        sizeKB: Math.max(12, Math.round(file.size / 1024)),
-        uploadedAt: '2026-11-22'
-      });
-      if (!await Store.saveDB(db)) return;
-      loadProfileData();
-      App.toast(`Saved ${file.name} as a report record. The file itself was not uploaded.`, 'success');
+    }
+
+    function renderPassportOptions(db) {
+      const esc = App.escapeHtml;
+      const selectedDoctor = document.getElementById('passport-doctor').value;
+      const doctors = db.users.filter(user => user.role === 'doctor' && user.status === 'Approved')
+        .sort((first, second) => first.fullName.localeCompare(second.fullName));
+      const doctorSelect = document.getElementById('passport-doctor');
+      doctorSelect.innerHTML = '<option value="">Select a verified doctor</option>' + doctors.map(doctor =>
+        `<option value="${esc(doctor.id)}">${esc(doctor.fullName)} — ${esc(doctor.specialty || 'Doctor')}</option>`
+      ).join('');
+      if (doctors.some(doctor => doctor.id === selectedDoctor)) doctorSelect.value = selectedDoctor;
+      const submit = document.querySelector('#passport-doctor').closest('form').querySelector('button[type="submit"]');
+      submit.disabled = doctors.length === 0;
+      submit.title = doctors.length ? '' : 'No verified doctors are currently available.';
+
+      const checkedValues = name => new Set(Array.from(
+        document.querySelectorAll(`input[name="${name}"]:checked`)
+      ).map(input => input.value));
+      const checkedRecords = checkedValues('passport-record');
+      const checkedPrescriptions = checkedValues('passport-prescription');
+      const checkedConsultations = checkedValues('passport-consultation');
+      const records = (db.healthRecords || []).filter(record => record.patientId === patientUser.id);
+      document.getElementById('passport-record-options').innerHTML = records.length ? records.map(record => {
+        const label = record.legacyReference ? `${record.title} (reference only)` : record.title;
+        return `
+          <label style="display:flex; gap:0.55rem; align-items:flex-start; font-size:0.85rem;">
+            <input type="checkbox" name="passport-record" value="${esc(record.id)}" ${checkedRecords.has(record.id) ? 'checked' : ''} />
+            <span>${esc(label)}${record.recordDate ? ` — ${esc(App.formatDate(record.recordDate))}` : ''}</span>
+          </label>
+        `;
+      }).join('') : '<span style="font-size:0.83rem; color:var(--text-muted);">No report records available.</span>';
+
+      const prescriptions = db.prescriptions.filter(item => item.patientId === patientUser.id);
+      document.getElementById('passport-prescription-options').innerHTML = prescriptions.length ? prescriptions.map(item => `
+        <label style="display:flex; gap:0.55rem; align-items:flex-start; font-size:0.85rem;">
+          <input type="checkbox" name="passport-prescription" value="${esc(item.id)}" ${checkedPrescriptions.has(item.id) ? 'checked' : ''} />
+          <span>${esc(item.rxNo)} — ${esc(item.diagnosis)} (${esc(item.issuedAt)}, ${esc(item.status)})</span>
+        </label>
+      `).join('') : '<span style="font-size:0.83rem; color:var(--text-muted);">No prescriptions available.</span>';
+
+      const appointments = db.appointments.filter(item => item.patientId === patientUser.id);
+      document.getElementById('passport-consultation-options').innerHTML = appointments.length ? appointments.map(item => {
+        const doctor = db.users.find(user => user.id === item.doctorId);
+        const label = `${doctor ? doctor.fullName : 'Doctor'} — ${item.slotLabel || item.status}`;
+        return `
+          <label style="display:flex; gap:0.55rem; align-items:flex-start; font-size:0.85rem;">
+            <input type="checkbox" name="passport-consultation" value="${esc(item.id)}" ${checkedConsultations.has(item.id) ? 'checked' : ''} />
+            <span>${esc(label)} (${esc(item.status)})</span>
+          </label>
+        `;
+      }).join('') : '<span style="font-size:0.83rem; color:var(--text-muted);">No consultations available.</span>';
+    }
+
+    function renderPassportShares(db) {
+      const esc = App.escapeHtml;
+      const shares = (db.healthRecordShares || []).filter(share => share.patientId === patientUser.id);
+      const container = document.getElementById('passport-share-list');
+      if (!shares.length) {
+        container.innerHTML = '<div style="font-size:0.85rem; color:var(--text-muted);">You have not shared your Care Passport.</div>';
+        return;
+      }
+      container.innerHTML = shares.map(share => {
+        const doctor = db.users.find(user => user.id === share.doctorId);
+        const isActive = !share.revokedAt && new Date(share.expiresAt).getTime() > Date.now();
+        const lastAccess = share.lastAccessedAt ? ` • Last viewed ${esc(App.formatDateTime(share.lastAccessedAt))}` : '';
+        const scopeCount = Number(share.includeHealthProfile) + share.recordIds.length +
+          share.prescriptionIds.length + share.appointmentIds.length;
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; padding:0.75rem; border:1px solid var(--border-color); border-radius:var(--radius-md);">
+            <div>
+              <strong>${esc(doctor ? doctor.fullName : 'Verified doctor')}</strong>
+              <div style="font-size:0.82rem; color:var(--text-secondary);">
+                ${scopeCount} selected item${scopeCount === 1 ? '' : 's'} • Expires ${esc(App.formatDateTime(share.expiresAt))}${lastAccess}
+              </div>
+              <span class="badge ${isActive ? 'badge-verified' : 'badge-neutral'}">${isActive ? 'Active' : share.revokedAt ? 'Revoked' : 'Expired'}</span>
+            </div>
+            ${isActive ? `<button type="button" class="btn btn-danger-outline btn-sm" onclick="revokePassportShare('${esc(share.id)}')">Revoke access</button>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function createPassportShare(event) {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const submit = form.querySelector('button[type="submit"]');
+      const recordIds = Array.from(document.querySelectorAll('input[name="passport-record"]:checked')).map(input => input.value);
+      const prescriptionIds = Array.from(document.querySelectorAll('input[name="passport-prescription"]:checked')).map(input => input.value);
+      const appointmentIds = Array.from(document.querySelectorAll('input[name="passport-consultation"]:checked')).map(input => input.value);
+      const includeHealthProfile = document.getElementById('passport-include-profile').checked;
+      if (!includeHealthProfile && !recordIds.length && !prescriptionIds.length && !appointmentIds.length) {
+        App.toast('Select at least one item to share.', 'error');
+        return;
+      }
+
+      submit.disabled = true;
+      try {
+        const tokenBytes = new Uint8Array(32);
+        window.crypto.getRandomValues(tokenBytes);
+        const token = Array.from(tokenBytes, byte => byte.toString(16).padStart(2, '0')).join('');
+        const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+        const tokenHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+        const durationDays = Number(document.getElementById('passport-expiry').value);
+        const expiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+        await Store.createHealthPassportShare({
+          doctorId: document.getElementById('passport-doctor').value,
+          includeHealthProfile,
+          recordIds,
+          prescriptionIds,
+          appointmentIds,
+          tokenHash,
+          expiresAt
+        });
+
+        const shareUrl = new URL('passport.html', window.location.href);
+        shareUrl.hash = `token=${token}`;
+        document.getElementById('passport-share-link').value = shareUrl.href;
+        const result = document.getElementById('passport-share-result');
+        result.style.display = 'block';
+        try {
+          document.getElementById('passport-share-qr').src = await PatientPassportQr.toDataURL(shareUrl.href);
+        } catch (qrError) {
+          document.getElementById('passport-share-qr').removeAttribute('src');
+          App.toast(`Share link created, but QR could not be generated: ${qrError.message}`, 'error');
+        }
+        try {
+          await Store.refresh();
+        } catch (refreshError) {
+          Store.reportError('Share created, but access history could not be refreshed', refreshError);
+        }
+        App.toast('Your Care Passport share link is ready.', 'success');
+      } catch (error) {
+        App.toast(`Could not create share link: ${error.message}`, 'error');
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    async function revokePassportShare(shareId) {
+      if (!confirm('Revoke this doctor’s access to the selected Care Passport information?')) return;
+      try {
+        await Store.revokeHealthPassportShare(shareId);
+        App.toast('Care Passport access revoked.', 'success');
+        try {
+          await Store.refresh();
+        } catch (refreshError) {
+          Store.reportError('Access revoked, but share history could not be refreshed', refreshError);
+        }
+      } catch (error) {
+        App.toast(`Could not revoke access: ${error.message}`, 'error');
+      }
+    }
+
+    async function openHealthRecord(recordId) {
+      const record = (Store.getDB().healthRecords || []).find(item =>
+        item.id === recordId && item.patientId === patientUser.id && !item.legacyReference
+      );
+      if (!record) return;
+      const popup = window.open('about:blank', '_blank');
+      if (!popup) {
+        App.toast('Allow pop-ups to open this private report.', 'error');
+        return;
+      }
+      popup.opener = null;
+      try {
+        popup.location = await Store.createSignedHealthRecordUrl(record.storagePath);
+      } catch (error) {
+        popup.close();
+        App.toast(`Could not open report: ${error.message}`, 'error');
+      }
+    }
+
+    async function copyPassportLink() {
+      const field = document.getElementById('passport-share-link');
+      try {
+        await navigator.clipboard.writeText(field.value);
+      } catch (error) {
+        field.select();
+        if (!document.execCommand('copy')) {
+          App.toast('Could not copy the share link. Select and copy it manually.', 'error');
+          return;
+        }
+      }
+      App.toast('Private Care Passport link copied.', 'success');
     }
 
     function renderAppointments() {
