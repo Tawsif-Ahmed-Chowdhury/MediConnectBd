@@ -9,6 +9,9 @@ const Store = {
   connectionError: null,
 
   async initialize() {
+    for (let attempt = 0; attempt < 100 && !window.MEDICONNECT_SUPABASE_CONFIG; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
     const config = window.MEDICONNECT_SUPABASE_CONFIG;
     if (!config || !window.supabase || !window.supabase.createClient) {
       throw new Error('Supabase client configuration is missing. Check the Supabase scripts and project settings.');

@@ -1,19 +1,19 @@
-import { readdirSync } from 'node:fs';
+import { cpSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vite';
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
+export default defineConfig(() => {
   const pages = readdirSync(process.cwd())
     .filter((file) => file.endsWith('.html'))
     .map((file) => [file.replace(/\.html$/, ''), resolve(process.cwd(), file)]);
 
   return {
-    define: {
-      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(env.VITE_SUPABASE_URL || ''),
-      'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(env.VITE_SUPABASE_PUBLISHABLE_KEY || ''),
-      'import.meta.env.VITE_API_URL': JSON.stringify(env.VITE_API_URL || '')
-    },
+    plugins: [{
+      name: 'copy-legacy-js',
+      closeBundle() {
+        cpSync(resolve(process.cwd(), 'js'), resolve(process.cwd(), 'dist', 'js'), { recursive: true });
+      }
+    }],
     build: {
       rollupOptions: { input: Object.fromEntries(pages) }
     }
