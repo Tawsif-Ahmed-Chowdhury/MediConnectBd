@@ -13,8 +13,11 @@ const Store = {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     const config = window.MEDICONNECT_SUPABASE_CONFIG;
-    if (!config || !window.supabase || !window.supabase.createClient) {
+    if (!config) {
       throw new Error('Supabase client configuration is missing. Check the Supabase scripts and project settings.');
+    }
+    if (!window.supabase || !window.supabase.createClient) {
+      throw new Error('Supabase client library did not load from the frontend bundle.');
     }
 
     this.client = window.supabase.createClient(config.url, config.anonKey);
