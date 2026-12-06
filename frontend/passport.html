@@ -13,10 +13,14 @@
     <div style="margin-bottom:1.25rem;">
       <h1 style="font-size:1.5rem; font-weight:700;">Shared Care Passport</h1>
       <p style="color:var(--text-secondary); font-size:0.9rem; margin-top:0.35rem;">
-        Patient-selected information shared with your verified MediConnect account.
+        Passports patients have authorized for your verified MediConnect account appear here.
       </p>
     </div>
-    <div id="passport-status" class="card" role="status">Checking secure access…</div>
+    <section class="card" style="margin-bottom:1rem;">
+      <h2 style="font-size:1.1rem; margin-bottom:0.75rem;">Shared with me</h2>
+      <div id="passport-shares" style="display:flex; flex-direction:column; gap:0.65rem;"></div>
+    </section>
+    <div id="passport-status" class="card" role="status">Loading your shared Care Passports…</div>
     <div id="passport-content" style="display:none;">
       <section class="card" style="margin-bottom:1rem;">
         <div style="display:flex; justify-content:space-between; gap:1rem; flex-wrap:wrap; align-items:flex-start;">
@@ -60,10 +64,10 @@
       App.initNavigation('passport');
       App.renderFooter();
 
+      await loadDoctorHealthPassportShares();
       const token = sessionStorage.getItem('mediconnect.healthPassportToken');
-      sessionStorage.removeItem('mediconnect.healthPassportToken');
       if (!token || !/^[0-9a-f]{64}$/.test(token)) {
-        showPassportError('Open the private Care Passport link or scan its QR code while signed in as a doctor.');
+        sessionStorage.removeItem('mediconnect.healthPassportToken');
         return;
       }
 
@@ -71,15 +75,72 @@
         const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
         const tokenHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
         sharedPassport = await Store.getSharedHealthPassport(tokenHash);
+        sessionStorage.removeItem('mediconnect.healthPassportToken');
         renderPassport(sharedPassport);
       } catch (error) {
-        showPassportError(error.message || 'This link is invalid, expired, revoked, or assigned to another doctor.');
+        const detail = error.message || 'This link is invalid, expired, revoked, or assigned to another doctor.';
+        showPassportError(`${detail} Refresh to retry. If it still fails, confirm you are the doctor selected by the patient and ask them to create a new link.`);
       }
     });
+
+    async function loadDoctorHealthPassportShares() {
+      const container = document.getElementById('passport-shares');
+      try {
+        const shares = await Store.listDoctorHealthPassportShares();
+        if (!shares.length) {
+          container.innerHTML = '<div style="font-size:0.87rem; color:var(--text-muted);">No patients have currently shared a Care Passport with you.</div>';
+          document.getElementById('passport-status').style.display = 'none';
+          return;
+        }
+
+        const esc = App.escapeHtml;
+        container.innerHTML = shares.map(share => {
+          const sharedItems = [
+            share.include_health_profile ? 'Medical summary' : '',
+            share.record_count ? `${share.record_count} medical record${share.record_count === 1 ? '' : 's'}` : '',
+            share.prescription_count ? `${share.prescription_count} prescription${share.prescription_count === 1 ? '' : 's'}` : '',
+            share.consultation_count ? `${share.consultation_count} consultation${share.consultation_count === 1 ? '' : 's'}` : ''
+          ].filter(Boolean).join(' · ');
+          return `
+            <article style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; border:1px solid var(--border-color); border-radius:var(--radius-md); padding:0.8rem;">
+              <div>
+                <strong>${esc(share.patient_name || 'Patient')}</strong>
+                <div style="font-size:0.83rem; color:var(--text-secondary);">${esc(sharedItems || 'Patient-shared information')}</div>
+                <div style="font-size:0.8rem; color:var(--text-muted);">Access expires ${esc(App.formatDateTime(share.expires_at))}</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" data-share-id="${esc(share.share_id)}">Open passport</button>
+            </article>
+          `;
+        }).join('');
+
+        container.querySelectorAll('[data-share-id]').forEach(button => {
+          button.addEventListener('click', () => openDoctorHealthPassport(button.dataset.shareId));
+        });
+        document.getElementById('passport-status').style.display = 'none';
+      } catch (error) {
+        container.innerHTML = '<div style="font-size:0.87rem; color:var(--text-muted);">Shared passports could not be loaded.</div>';
+        showPassportError(`Could not load your shared Care Passports: ${error.message}`);
+      }
+    }
+
+    async function openDoctorHealthPassport(shareId) {
+      const status = document.getElementById('passport-status');
+      status.textContent = 'Opening the shared Care Passport…';
+      status.style.display = 'block';
+      status.style.borderColor = '';
+      status.style.color = '';
+      try {
+        sharedPassport = await Store.getDoctorHealthPassportShare(shareId);
+        renderPassport(sharedPassport);
+      } catch (error) {
+        showPassportError(`Could not open this Care Passport: ${error.message}`);
+      }
+    }
 
     function showPassportError(message) {
       const status = document.getElementById('passport-status');
       status.textContent = message;
+      status.style.display = 'block';
       status.style.borderColor = 'var(--danger)';
       status.style.color = 'var(--danger)';
     }

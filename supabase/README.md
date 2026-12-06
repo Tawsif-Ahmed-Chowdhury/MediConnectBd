@@ -37,7 +37,7 @@ Do not expose database passwords, access tokens, or service-role keys. Administr
 
 - The publishable key is public by design. RLS and database-side transition functions enforce account and appointment access.
 - Existing browser-only demo records are not imported into Supabase; the former demo logins are not cloud accounts.
-- Care Passport access is limited to the approved doctor selected by the patient and the records individually selected for that share. Share tokens are stored as hashes, expire within 30 days, and can be revoked. File links are short-lived; revocation cannot erase information already viewed, downloaded, or copied.
+- Care Passport access is limited to the approved doctor selected by the patient and the records individually selected for that share. Active shares appear on that doctor's Care Passport page; share tokens are stored as hashes, expire within 30 days, and can be revoked. File links are short-lived; revocation cannot erase information already viewed, downloaded, or copied.
 - Appointment attachment names remain metadata only. Older report references also have no underlying file; newly uploaded Care Passport reports are stored privately.
 - Medical catalogs are common selections, not clinical guidance. Doctors remain responsible for verifying each medicine and test order; controlled medicines are blocked.
 - The consultation room currently provides status and chat UI, not live audio/video transport.

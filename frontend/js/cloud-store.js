@@ -815,6 +815,20 @@ const Store = {
     return data;
   },
 
+  async listDoctorHealthPassportShares() {
+    const { data, error } = await this.client.rpc('list_doctor_health_passport_shares');
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getDoctorHealthPassportShare(shareId) {
+    const { data, error } = await this.client.rpc('get_doctor_health_passport_share', {
+      target_share_id: shareId
+    });
+    if (error) throw error;
+    return data;
+  },
+
   async revokeHealthPassportShare(shareId) {
     const { error } = await this.client.rpc('revoke_health_passport_share', {
       target_share_id: shareId
