@@ -129,6 +129,16 @@
           <div id="patient-health-summary" style="font-size:0.9rem; line-height:1.65;"></div>
         </div>
 
+        <section id="doctor-medical-history-card" class="card" style="display:none;">
+          <details open>
+            <summary style="font-weight:700; cursor:pointer;">Medical History Overview</summary>
+            <p style="font-size:0.82rem; color:var(--text-secondary); margin:0.5rem 0 0.75rem;">
+              Patient-recorded information and prior consultation records. This is not an automated diagnosis.
+            </p>
+            <div id="doctor-medical-history" aria-live="polite" style="font-size:0.85rem; line-height:1.55;"></div>
+          </details>
+        </section>
+
         <div class="card" style="flex:1; display:flex; flex-direction:column;">
           <h3 style="font-size:1rem; margin-bottom:0.75rem;">Private Consultation Chat</h3>
           <div id="chat-messages" class="chat-box"></div>

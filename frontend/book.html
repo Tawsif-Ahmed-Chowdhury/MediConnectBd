@@ -35,7 +35,10 @@
 
           <!-- 2. Available Time Slot (Bangladesh Time, UTC+6) -->
           <div class="form-group">
-            <label class="form-label">2. Available Time Slot (Bangladesh Time, UTC+6) *</label>
+            <label class="form-label" for="slot-date">2. Choose date (Bangladesh Time, UTC+6) *</label>
+            <input type="date" id="slot-date" class="form-control" onchange="selectAvailabilityDate()" />
+            <div id="slot-availability-summary" style="font-size:0.8rem; color:var(--text-secondary); margin-top:0.35rem;"></div>
+            <label class="form-label" style="margin-top:0.75rem;">Available time slots *</label>
             <div id="time-slot-pills" class="slot-pills"></div>
             <div id="slot-error" class="field-error">Please select an available time slot.</div>
           </div>
@@ -100,6 +103,13 @@
       if (user && user.role === 'patient' && db.healthProfiles[user.id]?.reports?.length) {
         attachedReports = [db.healthProfiles[user.id].reports[0].name];
       }
+      try {
+        const recommendedReason = sessionStorage.getItem('mediconnect.recommendationBookingReason');
+        if (recommendedReason) document.getElementById('booking-reason').value = recommendedReason;
+        sessionStorage.removeItem('mediconnect.recommendationBookingReason');
+      } catch (error) {
+        App.toast('Could not restore your recommendation notes. Enter them in the booking form.', 'error');
+      }
 
       renderDoctorSidebar();
       renderBookingControls();
@@ -145,30 +155,69 @@
         <button type="button" class="slot-pill ${m === selectedMode ? 'selected' : ''}" onclick="selectMode(decodeURIComponent('${encodeURIComponent(m)}'), this)">${esc(m)}</button>
       `).join('');
 
-      const slots = db.slots.filter(s =>
-        s.doctorId === currentDoctor.id && new Date(s.startTimeISO).getTime() > Date.now()
-      );
-      const currentSelection = slots.find(s => s.id === selectedSlotId && !s.isBooked && s.modes.includes(selectedMode));
-      const firstFree = slots.find(s => !s.isBooked && s.modes.includes(selectedMode));
-      selectedSlotId = currentSelection ? currentSelection.id : firstFree ? firstFree.id : null;
-
+      const dateInput = document.getElementById('slot-date');
+      const availabilitySummary = document.getElementById('slot-availability-summary');
       const slotContainer = document.getElementById('time-slot-pills');
-      const matchingSlots = slots.filter(s => s.modes.includes(selectedMode));
-      if (matchingSlots.length === 0) {
-        slotContainer.innerHTML = '<span style="color:var(--text-muted); font-size:0.875rem;">No future slots are available for this consultation mode.</span>';
+      const user = Store.getSession();
+      if (!user || user.role !== 'patient') {
+        dateInput.disabled = true;
+        availabilitySummary.textContent = 'Sign in as a patient to view current slot availability.';
+        slotContainer.innerHTML = '<span style="color:var(--text-muted); font-size:0.875rem;">Live availability is shown to signed-in patients.</span>';
+        selectedSlotId = null;
         return;
       }
 
-      slotContainer.innerHTML = matchingSlots.map(s => `
+      dateInput.disabled = false;
+      dateInput.min = dateInDhaka(new Date());
+      const slots = db.slots.filter(s =>
+        s.doctorId === currentDoctor.id && new Date(s.startTimeISO).getTime() > Date.now()
+      );
+      const modeSlots = slots.filter(s => s.modes.includes(selectedMode));
+      const datesWithSlots = [...new Set(modeSlots.map(s => dateInDhaka(s.startTimeISO)))];
+      const datesWithAvailability = [...new Set(modeSlots.filter(s => !s.isBooked).map(s => dateInDhaka(s.startTimeISO)))];
+      const existingDateHasSlots = dateInput.value && datesWithSlots.includes(dateInput.value);
+      if (!existingDateHasSlots) dateInput.value = datesWithAvailability[0] || datesWithSlots[0] || dateInDhaka(new Date());
+
+      availabilitySummary.textContent = datesWithAvailability.length
+        ? `${datesWithAvailability.length} date(s) with ${modeSlots.filter(s => !s.isBooked).length} open slot(s) for ${selectedMode}.`
+        : 'No open future slots are published for this consultation mode.';
+
+      const slotsForDate = modeSlots.filter(s => dateInDhaka(s.startTimeISO) === dateInput.value);
+      const currentSelection = slotsForDate.find(s => s.id === selectedSlotId && !s.isBooked);
+      const firstFree = slotsForDate.find(s => !s.isBooked);
+      selectedSlotId = currentSelection ? currentSelection.id : firstFree ? firstFree.id : null;
+
+      if (slotsForDate.length === 0) {
+        slotContainer.innerHTML = '<span style="color:var(--text-muted); font-size:0.875rem;">No slots on this date. Choose another date with availability.</span>';
+        return;
+      }
+
+      slotContainer.innerHTML = slotsForDate.map(s => `
         <button
           type="button"
           class="slot-pill ${s.isBooked ? 'booked' : ''} ${s.id === selectedSlotId ? 'selected' : ''}"
           ${s.isBooked ? 'disabled' : ''}
           onclick="selectSlot('${s.id}', this)"
         >
-          ${esc(s.label)} ${s.isBooked ? '(Booked)' : ''}
+          ${esc(s.label)} ${s.status === 'unavailable' ? '(Unavailable)' : s.isBooked ? '(Held / booked)' : ''}
         </button>
       `).join('');
+    }
+
+    function dateInDhaka(value) {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Dhaka',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(new Date(value));
+      const part = type => parts.find(item => item.type === type).value;
+      return `${part('year')}-${part('month')}-${part('day')}`;
+    }
+
+    function selectAvailabilityDate() {
+      selectedSlotId = null;
+      renderBookingControls();
     }
 
     function selectMode(mode) {

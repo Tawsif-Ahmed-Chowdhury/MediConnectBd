@@ -22,6 +22,9 @@
       <!-- Left: Add & Manage Future Slots (UTC stored, UTC+6 displayed - UC-03) -->
       <section class="card">
         <h2 style="font-size:1.15rem; margin-bottom:1rem;">Publish Consultation Slot (UTC+6)</h2>
+        <p style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:0.75rem;">
+          Mark an open slot unavailable or reopen it later. Booking requests hold a slot automatically; rejected or cancelled requests release it.
+        </p>
         <form onsubmit="addDoctorSlot(event)" style="background:#F8FAFC; padding:1rem; border-radius:var(--radius-md); border:1px solid var(--border-color); margin-bottom:1.25rem;">
           <div class="grid-2" style="gap:0.75rem;">
             <div class="form-group">
@@ -77,10 +80,9 @@
       document.getElementById('doc-subtitle').textContent =
         `${doctorUser.fullName} • BMDC Reg: ${doctorUser.bmdcNo} • Fee: BDT ${doctorUser.feeBDT}`;
       document.getElementById('doc-approval-badge').textContent = `Status: ${doctorUser.status}`;
-      const today = new Date();
-      const localDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-      document.getElementById('slot-date').min = localDate;
-      document.getElementById('slot-date').value = localDate;
+      const bangladeshDate = dateInDhaka(new Date());
+      document.getElementById('slot-date').min = bangladeshDate;
+      document.getElementById('slot-date').value = bangladeshDate;
 
       renderSlots();
       renderDoctorAppointments();
@@ -135,6 +137,17 @@
       App.toast(`Published slot: ${label} (UTC+6)`, 'success');
     }
 
+    function dateInDhaka(value) {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Dhaka',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(new Date(value));
+      const part = type => parts.find(item => item.type === type).value;
+      return `${part('year')}-${part('month')}-${part('day')}`;
+    }
+
     async function deleteSlot(slotId) {
       const db = Store.getDB();
       const slot = db.slots.find(s => s.id === slotId);
@@ -170,11 +183,24 @@
             <div style="font-size:0.78rem; color:var(--text-muted);">UTC: ${esc(new Date(s.startTimeISO).toISOString())} • ${esc(s.modes.join(', '))}</div>
           </div>
           <div style="display:flex; gap:0.5rem; align-items:center;">
-            <span class="badge ${s.isBooked ? 'badge-warning' : 'badge-verified'}">${s.isBooked ? 'Held / Booked' : 'Open'}</span>
-            <button type="button" class="btn btn-outline btn-sm" onclick="deleteSlot('${s.id}')">Delete</button>
+            <span class="badge ${s.status === 'held' ? 'badge-warning' : s.status === 'unavailable' ? 'badge-neutral' : 'badge-verified'}">${s.status === 'held' ? 'Held / Booked' : s.status === 'unavailable' ? 'Unavailable' : 'Open'}</span>
+            ${s.status === 'held' ? '' : new Date(s.startTimeISO).getTime() > Date.now() ? `
+              <button type="button" class="btn btn-outline btn-sm" onclick="setSlotAvailability('${s.id}', ${s.status !== 'available'})">${s.status === 'available' ? 'Mark unavailable' : 'Reopen slot'}</button>
+              ${s.status === 'available' ? `<button type="button" class="btn btn-outline btn-sm" onclick="deleteSlot('${s.id}')">Delete</button>` : ''}
+            ` : ''}
           </div>
         </div>
       `).join('');
+    }
+
+    async function setSlotAvailability(slotId, makeAvailable) {
+      try {
+        await Store.setDoctorSlotAvailability(slotId, makeAvailable);
+        renderSlots();
+        App.toast(makeAvailable ? 'Slot reopened for patient booking.' : 'Slot marked unavailable to patients.', 'success');
+      } catch (error) {
+        App.toast(`Could not update slot availability: ${error.message}`, 'error');
+      }
     }
 
     function renderDoctorAppointments() {

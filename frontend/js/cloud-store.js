@@ -124,6 +124,7 @@ const Store = {
       label: this.formatSlot(slot.starts_at),
       startTimeISO: slot.starts_at,
       modes: slot.modes || [],
+      status: slot.status,
       isBooked: slot.status !== 'available'
     }));
 
@@ -185,6 +186,7 @@ const Store = {
         tests: prescription.tests || [],
         advice: prescription.advice,
         allergyOverrideReason: prescription.allergy_override_reason || '',
+        issuedAtISO: prescription.issued_at,
         issuedAt: this.formatDate(prescription.issued_at),
         version: prescription.version,
         status: prescription.status
@@ -830,6 +832,23 @@ const Store = {
     });
     if (error) throw error;
     return data;
+  },
+
+  async getConsultationMedicalHistory(appointmentId) {
+    const { data, error } = await this.client.rpc('get_consultation_medical_history', {
+      target_appointment_id: appointmentId
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async setDoctorSlotAvailability(slotId, makeAvailable) {
+    const { error } = await this.client.rpc('set_doctor_slot_availability', {
+      target_slot_id: slotId,
+      make_available: makeAvailable
+    });
+    if (error) throw error;
+    await this.refresh();
   },
 
   async revokeHealthPassportShare(shareId) {

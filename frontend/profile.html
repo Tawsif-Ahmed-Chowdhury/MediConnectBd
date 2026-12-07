@@ -88,6 +88,14 @@
     </div>
 
     <section class="card" style="margin-top:1.25rem;">
+      <h2 style="font-size:1.15rem; margin-bottom:0.35rem;">Medical History Overview</h2>
+      <p style="color:var(--text-secondary); font-size:0.85rem; margin-bottom:0.9rem;">
+        An organized view of information you have saved. It does not interpret symptoms or provide a diagnosis.
+      </p>
+      <div id="medical-history-summary" aria-live="polite"></div>
+    </section>
+
+    <section class="card" style="margin-top:1.25rem;">
       <div style="margin-bottom:1rem;">
         <h2 style="font-size:1.15rem;">Share your Care Passport</h2>
         <p style="color:var(--text-secondary); font-size:0.875rem; margin-top:0.35rem;">
@@ -206,8 +214,80 @@
           `;
         }).join('');
       }
+      renderMedicalHistory(db, hp);
       renderPassportOptions(db);
       renderPassportShares(db);
+    }
+
+    function renderMedicalHistory(db, healthProfile) {
+      const box = document.getElementById('medical-history-summary');
+      const esc = App.escapeHtml;
+      const prescriptions = (db.prescriptions || [])
+        .filter(item => item.patientId === patientUser.id)
+        .sort((a, b) => new Date(b.issuedAtISO || 0) - new Date(a.issuedAtISO || 0));
+      const appointments = (db.appointments || [])
+        .filter(item => item.patientId === patientUser.id)
+        .sort((a, b) => new Date(b.startTimeISO || b.createdAt || 0) - new Date(a.startTimeISO || a.createdAt || 0));
+      const records = (db.healthRecords || [])
+        .filter(item => item.patientId === patientUser.id);
+      const timeline = [
+        ...appointments.map(item => {
+          const doctor = db.users.find(user => user.id === item.doctorId);
+          return {
+            date: item.startTimeISO || item.createdAt,
+            title: `Consultation${doctor ? ` with ${doctor.fullName}` : ''}`,
+            detail: [item.status, item.reason].filter(Boolean).join(' • ')
+          };
+        }),
+        ...prescriptions.map(item => ({
+          date: item.issuedAtISO,
+          title: `Prescription: ${item.diagnosis}`,
+          detail: [
+            (item.medicines || []).map(medicine => [
+              medicine.name,
+              medicine.dosage,
+              medicine.duration
+            ].filter(Boolean).join(' — ')).filter(Boolean).join(', '),
+            (item.tests || []).map(test => test.name).filter(Boolean).join(', ')
+          ].filter(Boolean).join(' • ')
+        })),
+        ...records.map(item => ({
+          date: item.recordDate || item.createdAt,
+          title: `Medical record: ${item.title}`,
+          detail: item.legacyReference ? 'Older reference; original file not stored' : item.recordType.replace('_', ' ')
+        }))
+      ].filter(item => item.date).sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 8);
+
+      const list = (items, emptyLabel) => items.length
+        ? items.map(item => `<li>${esc(item)}</li>`).join('')
+        : `<li>${esc(emptyLabel)}</li>`;
+      const timelineHtml = timeline.length
+        ? timeline.map(item => `
+          <li style="padding:0.55rem 0; border-bottom:1px solid var(--border-color);">
+            <strong>${esc(item.title)}</strong>
+            <div style="font-size:0.82rem; color:var(--text-secondary);">${esc(Store.formatDateTime(item.date))}${item.detail ? ` • ${esc(item.detail)}` : ''}</div>
+          </li>
+        `).join('')
+        : '<li style="color:var(--text-muted);">No consultations, prescriptions, or records have been saved yet.</li>';
+
+      box.innerHTML = `
+        <div class="grid-2" style="gap:1rem;">
+          <div>
+            <h3 style="font-size:0.92rem; margin-bottom:0.3rem;">Allergies</h3>
+            <ul style="padding-left:1.15rem; font-size:0.86rem;">${list(healthProfile.allergies || [], 'None recorded')}</ul>
+            <h3 style="font-size:0.92rem; margin:0.75rem 0 0.3rem;">Chronic conditions</h3>
+            <ul style="padding-left:1.15rem; font-size:0.86rem;">${list(healthProfile.conditions || [], 'None recorded')}</ul>
+            <h3 style="font-size:0.92rem; margin:0.75rem 0 0.3rem;">Active medications</h3>
+            <ul style="padding-left:1.15rem; font-size:0.86rem;">${list(healthProfile.activeMedications || [], 'None recorded')}</ul>
+            <h3 style="font-size:0.92rem; margin:0.75rem 0 0.3rem;">Diagnoses recorded in prescriptions</h3>
+            <ul style="padding-left:1.15rem; font-size:0.86rem;">${list([...new Set(prescriptions.map(item => item.diagnosis).filter(Boolean))].slice(0, 8), 'None recorded')}</ul>
+          </div>
+          <div>
+            <h3 style="font-size:0.92rem; margin-bottom:0.3rem;">Recent history</h3>
+            <ul style="list-style:none; padding:0; margin:0; font-size:0.86rem;">${timelineHtml}</ul>
+          </div>
+        </div>
+      `;
     }
 
     async function saveHealthProfile(e) {

@@ -20,7 +20,7 @@
       <p>Request a consultation, meet after the doctor starts the call, and receive a digital e-prescription when care is complete.</p>
 
       <div class="search-bar-grid">
-        <input type="text" id="filter-keyword" class="form-control" placeholder="Search doctor name, specialty, or symptom..." oninput="renderDoctors()" />
+        <input type="text" id="filter-keyword" class="form-control" placeholder="Search doctor name or specialty..." oninput="renderDoctors()" />
         <select id="filter-specialty" class="form-control" onchange="renderDoctors()">
           <option value="">All Specialties</option>
           <option value="General Medicine">General Medicine</option>
@@ -43,12 +43,59 @@
       </div>
     </section>
 
+    <section class="card" style="margin:1.25rem 0;" aria-labelledby="recommendation-title">
+      <h2 id="recommendation-title" style="font-size:1.15rem; margin-bottom:0.35rem;">Find doctors by specialty</h2>
+      <p style="font-size:0.85rem; color:var(--text-secondary); margin-bottom:0.9rem;">
+        Choose the specialty you want to consult. Symptoms are not interpreted to choose a specialty; they can be added as booking notes.
+      </p>
+      <div class="grid-2" style="gap:0.75rem;">
+        <div class="form-group">
+          <label class="form-label" for="recommend-specialty">Specialty / category</label>
+          <select id="recommend-specialty" class="form-control">
+            <option value="">Choose a specialty</option>
+            <option value="General Medicine">General Medicine</option>
+            <option value="Cardiology">Cardiology</option>
+            <option value="Pediatrics">Pediatrics</option>
+            <option value="Dermatology">Dermatology</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="recommend-mode">Preferred consultation mode</label>
+          <select id="recommend-mode" class="form-control">
+            <option value="">Any mode</option>
+            <option value="Video Call">Video Call</option>
+            <option value="Audio Call">Audio Call</option>
+            <option value="Text Chat">Text Chat</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="recommend-fee">Maximum consultation fee</label>
+          <select id="recommend-fee" class="form-control">
+            <option value="99999">Any fee</option>
+            <option value="700">BDT 700</option>
+            <option value="800">BDT 800</option>
+            <option value="1000">BDT 1,000</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="recommend-language">Preferred language (optional)</label>
+          <input type="text" id="recommend-language" class="form-control" placeholder="e.g., Bangla or English" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="recommend-symptoms">Symptoms or reason for consultation (optional)</label>
+        <textarea id="recommend-symptoms" class="form-control" rows="2" placeholder="These notes will not determine your specialty match."></textarea>
+      </div>
+      <button type="button" class="btn btn-primary" onclick="getDoctorRecommendations()">Show matching doctors</button>
+      <div id="recommendation-results" aria-live="polite" style="margin-top:0.9rem;"></div>
+    </section>
+
     <!-- Active Appointment Banner if Logged In -->
     <div id="active-session-banner" style="display:none; margin-bottom:1.5rem;" class="card"></div>
 
     <!-- Results Header -->
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:0.5rem;">
-      <h2 style="font-size:1.2rem;">Verified Doctors Available Today</h2>
+      <h2 style="font-size:1.2rem;">Verified Doctors</h2>
       <div style="display:flex; gap:0.5rem; align-items:center;">
         <select id="filter-mode" class="form-control" style="padding:0.4rem 0.7rem; font-size:0.85rem;" onchange="renderDoctors()">
           <option value="">All Consultation Modes</option>
@@ -193,6 +240,92 @@
           </article>
         `;
       }).join('');
+    }
+
+    function getDoctorRecommendations() {
+      const category = document.getElementById('recommend-specialty').value;
+      const results = document.getElementById('recommendation-results');
+      const esc = App.escapeHtml;
+      if (!category) {
+        results.innerHTML = '<p style="color:var(--danger);">Choose a specialty to see matching doctors.</p>';
+        return;
+      }
+
+      const db = Store.getDB();
+      const maxFee = Number(document.getElementById('recommend-fee').value);
+      const mode = document.getElementById('recommend-mode').value;
+      const language = document.getElementById('recommend-language').value.trim().toLowerCase();
+      const canSeeAvailability = Boolean(Store.getSession() && Store.getSession().role === 'patient');
+      const matches = db.users.filter(doctor =>
+        doctor.role === 'doctor'
+        && doctor.status === 'Approved'
+        && doctor.specialty === category
+        && Number(doctor.feeBDT) <= maxFee
+        && (!mode || (doctor.modes || []).includes(mode))
+        && (!language || (doctor.languages || []).some(item => String(item || '').toLowerCase().includes(language)))
+      ).map(doctor => {
+        const openSlots = canSeeAvailability
+          ? db.slots.filter(slot =>
+            slot.doctorId === doctor.id
+            && !slot.isBooked
+            && new Date(slot.startTimeISO).getTime() > Date.now()
+            && (!mode || slot.modes.includes(mode))
+          ).sort((first, second) => new Date(first.startTimeISO) - new Date(second.startTimeISO))
+          : [];
+        return { doctor, nextSlot: openSlots[0] || null };
+      }).sort((first, second) => {
+        if (canSeeAvailability && Boolean(first.nextSlot) !== Boolean(second.nextSlot)) {
+          return first.nextSlot ? -1 : 1;
+        }
+        if (first.nextSlot && second.nextSlot) {
+          const timeDifference = new Date(first.nextSlot.startTimeISO) - new Date(second.nextSlot.startTimeISO);
+          if (timeDifference) return timeDifference;
+        }
+        return Number(second.doctor.rating || 0) - Number(first.doctor.rating || 0)
+          || Number(second.doctor.reviewCount || 0) - Number(first.doctor.reviewCount || 0)
+          || Number(first.doctor.feeBDT || 0) - Number(second.doctor.feeBDT || 0)
+          || first.doctor.fullName.localeCompare(second.doctor.fullName);
+      });
+
+      if (!matches.length) {
+        results.innerHTML = '<p style="color:var(--text-secondary);">No verified doctors match this specialty and your selected preferences. Try broadening the fee, mode, or language preferences.</p>';
+        return;
+      }
+
+      results.innerHTML = `
+        <p style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:0.65rem;">
+          Matches are based on your selected specialty and preferences, not a medical assessment.
+          ${canSeeAvailability ? 'Available times are current published slots.' : 'Sign in as a patient to see current slot availability.'}
+        </p>
+        <div style="display:flex; flex-direction:column; gap:0.55rem;">
+          ${matches.map(({ doctor, nextSlot }) => `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; border:1px solid var(--border-color); border-radius:var(--radius-md); padding:0.75rem;">
+              <div>
+                <strong>${esc(doctor.fullName)}</strong> • ${esc(doctor.specialty)}
+                <div style="font-size:0.82rem; color:var(--text-secondary);">
+                  ★ ${esc(doctor.rating || 0)} (${esc(doctor.reviewCount || 0)} reviews) • BDT ${Number(doctor.feeBDT || 0).toLocaleString()}
+                  • ${esc(canSeeAvailability ? (nextSlot ? `Next: ${nextSlot.label}` : 'No open future slots') : 'Availability requires patient sign-in')}
+                </div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" ${canSeeAvailability && !nextSlot ? 'disabled' : ''} onclick="bookRecommendedDoctor('${esc(doctor.id)}')">
+                ${canSeeAvailability && !nextSlot ? 'No open slots' : 'Continue to booking'}
+              </button>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function bookRecommendedDoctor(doctorId) {
+      const noteKey = 'mediconnect.recommendationBookingReason';
+      const symptoms = document.getElementById('recommend-symptoms').value.trim();
+      try {
+        if (symptoms) sessionStorage.setItem(noteKey, symptoms);
+        else sessionStorage.removeItem(noteKey);
+      } catch (error) {
+        App.toast('Your symptom notes could not be carried to booking; you can enter them there.', 'error');
+      }
+      window.location.href = `book.html?doctorId=${encodeURIComponent(doctorId)}`;
     }
 
     function clearFilters() {

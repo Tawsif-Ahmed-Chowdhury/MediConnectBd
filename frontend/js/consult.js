@@ -47,11 +47,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('clinical-notes-input').value = currentAppt.clinicalNotes || '';
     populateConsultMedicineSelect();
     loadPrescriptionDraft();
+    loadConsultationMedicalHistory();
     await Store.addAuditLog(
       `${currentUser.fullName} (${currentUser.id})`,
       'ACCESS_CONSULTATION_RECORD',
       `Appt #${currentAppt.id}`,
-      'Opened consultation room and viewed the patient health profile.'
+      'Opened consultation room; patient health history is shown only when appointment permissions allow.'
     );
   }
 
@@ -134,16 +135,87 @@ function renderConsultationRoom() {
     document.getElementById('submit-rx-button').disabled = !ended;
   }
 
-  const profile = db.healthProfiles[currentAppt.patientId] || { allergies: [], conditions: [], bloodGroup: 'Unknown', reports: [] };
+  const canViewHealthProfile = currentUser.role !== 'doctor'
+    || ['Confirmed', 'InProgress', 'Awaiting Prescription'].includes(stateLabel);
+  const profile = db.healthProfiles[currentAppt.patientId] || { allergies: [], conditions: [], activeMedications: [], bloodGroup: 'Unknown', reports: [] };
   const allergies = profile.allergies || [];
   const files = currentAppt.attachedReports || [];
-  document.getElementById('patient-health-summary').innerHTML = `
+  document.getElementById('patient-health-summary').innerHTML = canViewHealthProfile ? `
     <div><strong>Patient:</strong> ${escapeHtml(patientUser.fullName)} • <strong>Blood:</strong> ${escapeHtml(profile.bloodGroup || 'Unknown')}</div>
     <div><strong>Allergies:</strong> ${allergies.length ? `<strong style="color:var(--danger);">${escapeHtml(allergies.join(', '))}</strong>` : 'None recorded'}</div>
     <div><strong>Conditions:</strong> ${escapeHtml((profile.conditions || []).join(', ') || 'None')}</div>
-    <div><strong>Shared File:</strong> ${escapeHtml(files.join(', ') || 'None attached')}</div>
+    <div><strong>Active medications:</strong> ${escapeHtml((profile.activeMedications || []).join(', ') || 'None recorded')}</div>
+    <div><strong>Appointment attachments:</strong> ${escapeHtml(files.join(', ') || 'None attached')}</div>
+  ` : `
+    <div><strong>Patient:</strong> ${escapeHtml(patientUser.fullName)}</div>
+    <div>Health profile and history are available after you accept this consultation request.</div>
   `;
   renderChat();
+}
+
+async function loadConsultationMedicalHistory() {
+  const card = document.getElementById('doctor-medical-history-card');
+  const box = document.getElementById('doctor-medical-history');
+  card.style.display = 'block';
+  if (!['Confirmed', 'InProgress', 'Awaiting Prescription'].includes(currentAppt.status)) {
+    box.textContent = 'History is available after you accept this consultation request.';
+    return;
+  }
+
+  box.textContent = 'Loading authorized medical history…';
+  try {
+    const history = await Store.getConsultationMedicalHistory(currentAppt.id);
+    renderConsultationMedicalHistory(history);
+  } catch (error) {
+    box.innerHTML = `Could not load medical history. <button type="button" class="btn btn-soft btn-sm" onclick="loadConsultationMedicalHistory()">Retry</button>`;
+    App.toast(`Could not load consultation medical history: ${error.message}`, 'error');
+  }
+}
+
+function renderConsultationMedicalHistory(history) {
+  const box = document.getElementById('doctor-medical-history');
+  const profile = history.health_profile || {};
+  const esc = escapeHtml;
+  const itemList = (items, format, empty) => {
+    const values = Array.isArray(items) ? items : [];
+    return values.length
+      ? `<ul style="padding-left:1.1rem; margin:0.2rem 0 0.75rem;">${values.map(format).map(value => `<li>${value}</li>`).join('')}</ul>`
+      : `<p style="margin:0.2rem 0 0.75rem; color:var(--text-muted);">${esc(empty)}</p>`;
+  };
+  const historyDate = value => value ? Store.formatDate(value) : 'Date not recorded';
+
+  box.innerHTML = `
+    <div style="margin-bottom:0.7rem;"><strong>Patient:</strong> ${esc(history.patient && history.patient.full_name || patientUser.fullName)}</div>
+    <div><strong>Blood group:</strong> ${esc(profile.blood_group || 'Not recorded')}</div>
+    <strong>Allergies</strong>
+    ${itemList(profile.allergies, item => esc(item), 'None recorded')}
+    <strong>Chronic conditions</strong>
+    ${itemList(profile.conditions, item => esc(item), 'None recorded')}
+    <strong>Active medications</strong>
+    ${itemList(profile.active_medications, item => esc(item), 'None recorded')}
+    <strong>Medical records</strong>
+    ${itemList(history.records, item => `${esc(item.title)} — ${esc(historyDate(item.record_date))}${item.legacy_reference ? ' (reference only)' : ''}`, 'No medical records saved')}
+    <strong>Prescription history</strong>
+    ${itemList(history.prescriptions, item => {
+      const medicines = (item.medicines || []).map(medicine => [
+        medicine.name,
+        medicine.dosage,
+        medicine.duration
+      ].filter(Boolean).join(' — ')).filter(Boolean);
+      const tests = (item.tests || []).map(test => test.name).filter(Boolean);
+      const details = [
+        medicines.length ? `Medicines: ${medicines.join(', ')}` : '',
+        tests.length ? `Tests: ${tests.join(', ')}` : '',
+        item.advice ? `Advice: ${item.advice}` : ''
+      ].filter(Boolean).join(' • ');
+      return `<strong>${esc(item.diagnosis)}</strong> — ${esc(historyDate(item.issued_at))} (${esc(item.status)})${details ? `<br>${esc(details)}` : ''}`;
+    }, 'No prescriptions recorded')}
+    <strong>Previous consultations</strong>
+    ${itemList(history.consultations, item => {
+      return `${esc(historyDate(item.starts_at || item.created_at))} — ${esc(item.status)}${item.reason ? `: ${esc(item.reason)}` : ''}`;
+    }, 'No prior consultations recorded')}
+    <div style="font-size:0.75rem; color:var(--text-muted);">History retrieved ${esc(Store.formatDateTime(history.generated_at))}. Verify patient-reported details during the consultation.</div>
+  `;
 }
 
 function renderChat() {
