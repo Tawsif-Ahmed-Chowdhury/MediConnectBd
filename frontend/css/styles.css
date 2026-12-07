@@ -705,6 +705,17 @@ a:hover {
   cursor: not-allowed;
 }
 
+.slot-pill.availability-day-full:not(.selected) {
+  background: #F1F5F9;
+  color: #64748B;
+  cursor: pointer;
+}
+
+.slot-pill.availability-day-full:not(.selected):hover {
+  background: #E2E8F0;
+  border-color: var(--border-input);
+}
+
 /* ==========================================================================
    Consultation Room (Page 4)
    ========================================================================== */

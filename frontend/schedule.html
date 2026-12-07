@@ -19,54 +19,90 @@
     </div>
 
     <div class="grid-2" style="align-items:start;">
-      <!-- Left: Add & Manage Future Slots (UTC stored, UTC+6 displayed - UC-03) -->
+      <!-- Left: Weekly schedule and future availability -->
       <section class="card">
-        <h2 style="font-size:1.15rem; margin-bottom:0.35rem;">Add your availability</h2>
+        <h2 style="font-size:1.15rem; margin-bottom:0.35rem;">Set your weekly schedule</h2>
         <p style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:0.75rem;">
-          Pick a date and start time, then add one or more slots at once. Times are shown in Bangladesh time.
+          Set your working days and hours once. MediConnect will publish bookable appointment times ahead automatically.
         </p>
-        <form onsubmit="addDoctorSlots(event)" style="background:#F8FAFC; padding:1rem; border-radius:var(--radius-md); border:1px solid var(--border-color); margin-bottom:1.25rem;">
+        <form onsubmit="saveWeeklySchedule(event)" style="background:#F8FAFC; padding:1rem; border-radius:var(--radius-md); border:1px solid var(--border-color); margin-bottom:1.25rem;">
           <div class="grid-2" style="gap:0.75rem;">
             <div class="form-group">
-              <label class="form-label" for="slot-date">Date</label>
-              <input type="date" id="slot-date" class="form-control" required onchange="renderSlotPreview()" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="slot-time">First appointment time</label>
-              <input type="time" id="slot-time" class="form-control" value="18:00" required oninput="renderSlotPreview()" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="slot-count">Number of appointments</label>
-              <input type="number" id="slot-count" class="form-control" value="1" min="1" max="12" step="1" required oninput="renderSlotPreview()" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="slot-interval">Time between appointments</label>
-              <select id="slot-interval" class="form-control" onchange="renderSlotPreview()">
+              <label class="form-label" for="weekly-slot-duration">Appointment duration</label>
+              <select id="weekly-slot-duration" class="form-control" onchange="updateWeeklySchedulePreview()">
                 <option value="15">15 minutes</option>
                 <option value="20">20 minutes</option>
                 <option value="30" selected>30 minutes</option>
                 <option value="45">45 minutes</option>
-                <option value="60">1 hour</option>
               </select>
             </div>
-          </div>
-
-          <div class="form-group">
-            <span class="form-label">Available consultation types</span>
-            <div style="display:flex; gap:0.75rem; flex-wrap:wrap; font-size:0.875rem;">
-              <label><input type="checkbox" value="Video Call" class="slot-mode-cb" checked onchange="renderSlotPreview()" /> Video</label>
-              <label><input type="checkbox" value="Audio Call" class="slot-mode-cb" checked onchange="renderSlotPreview()" /> Audio</label>
-              <label><input type="checkbox" value="Text Chat" class="slot-mode-cb" checked onchange="renderSlotPreview()" /> Text chat</label>
+            <div class="form-group">
+              <label class="form-label" for="weekly-booking-window">Publish appointments this far ahead</label>
+              <select id="weekly-booking-window" class="form-control" onchange="updateWeeklySchedulePreview()">
+                <option value="7">7 days</option>
+                <option value="15">15 days</option>
+                <option value="30">30 days</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="weekly-daily-limit">Maximum appointments per day</label>
+              <div style="display:flex; align-items:center; gap:0.5rem;">
+                <input id="weekly-daily-limit-enabled" type="checkbox" onchange="toggleDailyLimit()" />
+                <label for="weekly-daily-limit-enabled" style="font-size:0.85rem;">Set a daily limit</label>
+              </div>
+              <input id="weekly-daily-limit" type="number" class="form-control" value="20" min="1" max="60" disabled oninput="updateWeeklySchedulePreview()" />
             </div>
           </div>
 
-          <div id="slot-preview" aria-live="polite" style="font-size:0.84rem; margin:0.75rem 0;"></div>
-          <button id="publish-slots-button" type="submit" class="btn btn-primary btn-block">Publish availability</button>
+          <div id="weekly-hours-list" style="display:flex; flex-direction:column; gap:0.65rem;"></div>
+          <div id="weekly-schedule-preview" aria-live="polite" style="font-size:0.84rem; margin:0.75rem 0;"></div>
+          <button id="save-weekly-schedule-button" type="submit" class="btn btn-primary btn-block">Save weekly schedule &amp; publish times</button>
         </form>
+
+        <details style="margin-bottom:1.25rem;">
+          <summary style="cursor:pointer; font-weight:600; margin-bottom:0.7rem;">Publish extra one-time appointments</summary>
+          <p style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:0.75rem;">
+            Use this for a one-off date that is outside your weekly hours. Times are in Bangladesh time.
+          </p>
+          <form onsubmit="addDoctorSlots(event)" style="background:#F8FAFC; padding:1rem; border-radius:var(--radius-md); border:1px solid var(--border-color); margin-bottom:1.25rem;">
+            <div class="grid-2" style="gap:0.75rem;">
+              <div class="form-group">
+                <label class="form-label" for="slot-date">Date</label>
+                <input type="date" id="slot-date" class="form-control" required onchange="renderSlotPreview()" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="slot-time">First appointment time</label>
+                <input type="time" id="slot-time" class="form-control" value="18:00" required oninput="renderSlotPreview()" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="slot-count">Number of appointments</label>
+                <input type="number" id="slot-count" class="form-control" value="1" min="1" max="12" step="1" required oninput="renderSlotPreview()" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="slot-interval">Time between appointments</label>
+                <select id="slot-interval" class="form-control" onchange="renderSlotPreview()">
+                  <option value="15">15 minutes</option>
+                  <option value="20">20 minutes</option>
+                  <option value="30" selected>30 minutes</option>
+                  <option value="45">45 minutes</option>
+                  <option value="60">1 hour</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <span class="form-label">Available consultation types</span>
+              <div id="slot-mode-options" style="display:flex; gap:0.75rem; flex-wrap:wrap; font-size:0.875rem;"></div>
+            </div>
+
+            <div id="slot-preview" aria-live="polite" style="font-size:0.84rem; margin:0.75rem 0;"></div>
+            <button id="publish-slots-button" type="submit" class="btn btn-primary btn-block">Publish one-time appointments</button>
+          </form>
+        </details>
 
         <h3 style="font-size:1rem; margin-bottom:0.65rem;">Your published times</h3>
         <p style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:0.65rem;">
-          Booking requests hold a time automatically. Rejected or cancelled requests release it. You can mark open times unavailable or reopen them.
+          Booking requests reserve a time automatically. Block a date to close all its open times; booked appointments remain unchanged.
         </p>
         <div id="doctor-slots-list" style="display:flex; flex-direction:column; gap:0.55rem;"></div>
       </section>
@@ -86,6 +122,15 @@
   <script src="js/app.js"></script>
   <script>
     let doctorUser = null;
+    const WEEKDAYS = [
+      { weekday: 0, name: 'Sunday' },
+      { weekday: 1, name: 'Monday' },
+      { weekday: 2, name: 'Tuesday' },
+      { weekday: 3, name: 'Wednesday' },
+      { weekday: 4, name: 'Thursday' },
+      { weekday: 5, name: 'Friday' },
+      { weekday: 6, name: 'Saturday' }
+    ];
 
     document.addEventListener('DOMContentLoaded', async () => {
       await Store.ready;
@@ -95,17 +140,250 @@
       App.initNavigation('schedule');
       App.renderFooter();
 
+      if (doctorUser.status === 'Approved') {
+        try {
+          await Store.ensureDoctorScheduleSlots(doctorUser.id);
+          doctorUser = Store.getSession();
+        } catch (error) {
+          App.toast(`Could not refresh published schedule times: ${error.message}`, 'error');
+        }
+      }
+
       document.getElementById('doc-subtitle').textContent =
         `${doctorUser.fullName} • BMDC Reg: ${doctorUser.bmdcNo} • Fee: BDT ${doctorUser.feeBDT}`;
       document.getElementById('doc-approval-badge').textContent = `Status: ${doctorUser.status}`;
       const bangladeshDate = dateInDhaka(new Date());
       document.getElementById('slot-date').min = bangladeshDate;
       document.getElementById('slot-date').value = bangladeshDate;
+      renderWeeklyScheduleForm();
+      updateWeeklySchedulePreview();
+      renderOneTimeModeOptions();
       renderSlotPreview();
 
       renderSlots();
       renderDoctorAppointments();
     });
+
+    function renderWeeklyScheduleForm() {
+      const db = Store.getDB();
+      const settings = db.doctorScheduleSettings[doctorUser.id] || {};
+      const savedDays = db.doctorWeeklyHours.filter(hours => hours.doctorId === doctorUser.id);
+      document.getElementById('weekly-slot-duration').value = String(settings.slotDurationMinutes || 30);
+      document.getElementById('weekly-booking-window').value = String(settings.bookingWindowDays || 7);
+      const dailyLimit = Number(settings.maxAppointmentsPerDay);
+      const dailyLimitEnabled = Number.isInteger(dailyLimit) && dailyLimit > 0;
+      document.getElementById('weekly-daily-limit-enabled').checked = dailyLimitEnabled;
+      document.getElementById('weekly-daily-limit').value = dailyLimitEnabled ? String(dailyLimit) : '20';
+      document.getElementById('weekly-daily-limit').disabled = !dailyLimitEnabled;
+      document.getElementById('weekly-hours-list').innerHTML = WEEKDAYS.map(day => {
+        const saved = savedDays.find(hours => hours.weekday === day.weekday);
+        const dayEnabled = Boolean(saved);
+        const breakEnabled = Boolean(saved && saved.breakStart && saved.breakEnd);
+        const startValue = saved ? saved.startTime.slice(0, 5) : '09:00';
+        const endValue = saved ? saved.endTime.slice(0, 5) : '17:00';
+        const breakStart = breakEnabled ? saved.breakStart.slice(0, 5) : '13:00';
+        const breakEnd = breakEnabled ? saved.breakEnd.slice(0, 5) : '14:00';
+        return `
+          <div style="padding:0.75rem; border:1px solid var(--border-color); border-radius:var(--radius-md); background:#FFFFFF;">
+            <label style="display:flex; align-items:center; gap:0.5rem; font-weight:600; margin-bottom:0.6rem;">
+              <input id="weekly-enabled-${day.weekday}" type="checkbox" ${dayEnabled ? 'checked' : ''} onchange="toggleWeeklyDay(${day.weekday})" />
+              ${day.name}
+            </label>
+            <div class="grid-2" style="gap:0.6rem;">
+              <div>
+                <label class="form-label" for="weekly-start-${day.weekday}">Start</label>
+                <input id="weekly-start-${day.weekday}" type="time" class="form-control" value="${App.escapeHtml(startValue)}" ${dayEnabled ? '' : 'disabled'} oninput="updateWeeklySchedulePreview()" />
+              </div>
+              <div>
+                <label class="form-label" for="weekly-end-${day.weekday}">Finish</label>
+                <input id="weekly-end-${day.weekday}" type="time" class="form-control" value="${App.escapeHtml(endValue)}" ${dayEnabled ? '' : 'disabled'} oninput="updateWeeklySchedulePreview()" />
+              </div>
+            </div>
+            <label style="display:flex; align-items:center; gap:0.5rem; margin-top:0.65rem; font-size:0.85rem;">
+              <input id="weekly-break-enabled-${day.weekday}" type="checkbox" ${breakEnabled ? 'checked' : ''} ${dayEnabled ? '' : 'disabled'} onchange="toggleWeeklyBreak(${day.weekday})" />
+              Add a break
+            </label>
+            <div class="grid-2" style="gap:0.6rem; margin-top:0.5rem;">
+              <div>
+                <label class="form-label" for="weekly-break-start-${day.weekday}">Break starts</label>
+                <input id="weekly-break-start-${day.weekday}" type="time" class="form-control" value="${App.escapeHtml(breakStart)}" ${dayEnabled && breakEnabled ? '' : 'disabled'} oninput="updateWeeklySchedulePreview()" />
+              </div>
+              <div>
+                <label class="form-label" for="weekly-break-end-${day.weekday}">Break ends</label>
+                <input id="weekly-break-end-${day.weekday}" type="time" class="form-control" value="${App.escapeHtml(breakEnd)}" ${dayEnabled && breakEnabled ? '' : 'disabled'} oninput="updateWeeklySchedulePreview()" />
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleWeeklyDay(weekday) {
+      const enabled = document.getElementById(`weekly-enabled-${weekday}`).checked;
+      document.getElementById(`weekly-start-${weekday}`).disabled = !enabled;
+      document.getElementById(`weekly-end-${weekday}`).disabled = !enabled;
+      document.getElementById(`weekly-break-enabled-${weekday}`).disabled = !enabled;
+      if (!enabled) {
+        document.getElementById(`weekly-break-enabled-${weekday}`).checked = false;
+        document.getElementById(`weekly-break-start-${weekday}`).disabled = true;
+        document.getElementById(`weekly-break-end-${weekday}`).disabled = true;
+      }
+      updateWeeklySchedulePreview();
+    }
+
+    function toggleWeeklyBreak(weekday) {
+      const enabled = document.getElementById(`weekly-break-enabled-${weekday}`).checked;
+      document.getElementById(`weekly-break-start-${weekday}`).disabled = !enabled;
+      document.getElementById(`weekly-break-end-${weekday}`).disabled = !enabled;
+      updateWeeklySchedulePreview();
+    }
+
+    function toggleDailyLimit() {
+      const enabled = document.getElementById('weekly-daily-limit-enabled').checked;
+      document.getElementById('weekly-daily-limit').disabled = !enabled;
+      updateWeeklySchedulePreview();
+    }
+
+    function collectWeeklyHours() {
+      return WEEKDAYS.filter(day => document.getElementById(`weekly-enabled-${day.weekday}`).checked)
+        .map(day => {
+          const breakEnabled = document.getElementById(`weekly-break-enabled-${day.weekday}`).checked;
+          return {
+            weekday: day.weekday,
+            start_time: document.getElementById(`weekly-start-${day.weekday}`).value,
+            end_time: document.getElementById(`weekly-end-${day.weekday}`).value,
+            break_start: breakEnabled ? document.getElementById(`weekly-break-start-${day.weekday}`).value : null,
+            break_end: breakEnabled ? document.getElementById(`weekly-break-end-${day.weekday}`).value : null
+          };
+        });
+    }
+
+    function renderOneTimeModeOptions() {
+      const container = document.getElementById('slot-mode-options');
+      const modes = doctorUser.modes || [];
+      container.innerHTML = modes.length
+        ? modes.map(mode => `
+            <label><input type="checkbox" value="${App.escapeHtml(mode)}" class="slot-mode-cb" checked onchange="renderSlotPreview()" /> ${App.escapeHtml(mode)}</label>
+          `).join('')
+        : '<span style="color:var(--text-muted);">Add a consultation type to your doctor profile first.</span>';
+    }
+
+    function timeInMinutes(value) {
+      const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value || '');
+      return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+    }
+
+    function buildWeeklySchedulePlan() {
+      const slotDurationMinutes = Number(document.getElementById('weekly-slot-duration').value);
+      const bookingWindowDays = Number(document.getElementById('weekly-booking-window').value);
+      const dailyLimitEnabled = document.getElementById('weekly-daily-limit-enabled').checked;
+      const maxAppointmentsPerDay = dailyLimitEnabled
+        ? Number(document.getElementById('weekly-daily-limit').value)
+        : null;
+      const weeklyHours = collectWeeklyHours();
+      if (![15, 20, 30, 45].includes(slotDurationMinutes)) {
+        return { error: 'Choose a supported appointment duration.', slots: 0, weeklyHours };
+      }
+      if (![7, 15, 30].includes(bookingWindowDays)) {
+        return { error: 'Choose a supported booking window.', slots: 0, weeklyHours };
+      }
+      if (dailyLimitEnabled && (!Number.isInteger(maxAppointmentsPerDay) || maxAppointmentsPerDay < 1 || maxAppointmentsPerDay > 60)) {
+        return { error: 'Set a daily limit from 1 to 60 appointments.', slots: 0, weeklyHours };
+      }
+      if (!doctorUser.modes || doctorUser.modes.length === 0) {
+        return { error: 'Add a consultation type to your doctor profile before publishing availability.', slots: 0, weeklyHours };
+      }
+
+      const preparedDays = weeklyHours.map(day => {
+        const start = timeInMinutes(day.start_time);
+        const end = timeInMinutes(day.end_time);
+        const hasBreak = day.break_start !== null || day.break_end !== null;
+        const breakStart = hasBreak ? timeInMinutes(day.break_start) : null;
+        const breakEnd = hasBreak ? timeInMinutes(day.break_end) : null;
+        if (start === null || end === null || start >= end ||
+          ((day.break_start !== null) !== (day.break_end !== null)) ||
+          (hasBreak && (breakStart === null || breakEnd === null || breakStart < start || breakStart >= breakEnd || breakEnd > end))) {
+          return { ...day, error: `${WEEKDAYS[day.weekday].name}: check working hours and break times.` };
+        }
+        return { ...day, start, end, breakStart, breakEnd };
+      });
+      const invalidDay = preparedDays.find(day => day.error);
+      if (invalidDay) return { error: invalidDay.error, slots: 0, weeklyHours };
+
+      const today = dateInDhaka(new Date());
+      const todayAtNoon = Date.parse(`${today}T12:00:00+06:00`);
+      let slotCount = 0;
+      for (let offset = 0; offset < bookingWindowDays; offset++) {
+        const date = new Date(todayAtNoon + offset * 24 * 60 * 60 * 1000);
+        const dateString = date.toISOString().slice(0, 10);
+        const day = preparedDays.find(item => item.weekday === date.getUTCDay());
+        if (!day) continue;
+        let dailyCount = 0;
+
+        const periods = day.breakStart === null
+          ? [[day.start, day.end]]
+          : [[day.start, day.breakStart], [day.breakEnd, day.end]];
+        periods.forEach(([periodStart, periodEnd]) => {
+          for (let minute = periodStart; minute + slotDurationMinutes <= periodEnd; minute += slotDurationMinutes) {
+            if (maxAppointmentsPerDay !== null && dailyCount >= maxAppointmentsPerDay) break;
+            const hour = String(Math.floor(minute / 60)).padStart(2, '0');
+            const mins = String(minute % 60).padStart(2, '0');
+            if (new Date(`${dateString}T${hour}:${mins}:00+06:00`).getTime() > Date.now()) {
+              slotCount += 1;
+              dailyCount += 1;
+            }
+          }
+        });
+      }
+      return { error: '', slots: slotCount, bookingWindowDays, slotDurationMinutes, maxAppointmentsPerDay, weeklyHours };
+    }
+
+    function updateWeeklySchedulePreview() {
+      const preview = document.getElementById('weekly-schedule-preview');
+      const button = document.getElementById('save-weekly-schedule-button');
+      if (!preview || !button || !doctorUser) return;
+      const plan = buildWeeklySchedulePlan();
+      if (plan.error) {
+        preview.innerHTML = `<span style="color:var(--danger);">${App.escapeHtml(plan.error)}</span>`;
+        button.disabled = true;
+        return;
+      }
+      button.disabled = false;
+      preview.innerHTML = plan.weeklyHours.length
+        ? `<span>Preview: about <strong>${plan.slots}</strong> appointment times over the next ${plan.bookingWindowDays} days${plan.maxAppointmentsPerDay ? ` · limit ${plan.maxAppointmentsPerDay} per day` : ''}. Saving updates open times generated by your weekly schedule; booked appointments and one-time times are kept.</span>`
+        : '<span style="color:var(--danger);">No days selected. Saving will remove future open times generated by your weekly schedule; booked appointments are kept.</span>';
+    }
+
+    async function saveWeeklySchedule(event) {
+      event.preventDefault();
+      const plan = buildWeeklySchedulePlan();
+      if (plan.error) {
+        updateWeeklySchedulePreview();
+        App.toast(plan.error, 'error');
+        return;
+      }
+      if (plan.slots === 0 && !confirm('No future appointment times will be published. Save this schedule anyway?')) return;
+
+      const button = document.getElementById('save-weekly-schedule-button');
+      button.disabled = true;
+      button.textContent = 'Saving and publishing…';
+      try {
+        const publishedCount = await Store.saveDoctorWeeklySchedule(plan);
+        doctorUser = Store.getSession();
+        renderSlots();
+        App.toast(
+          publishedCount
+            ? `Weekly schedule saved. ${publishedCount} appointment time${publishedCount === 1 ? '' : 's'} published.`
+            : 'Weekly schedule saved. Existing bookings and one-time times were kept.',
+          'success'
+        );
+      } catch (error) {
+        App.toast(`Could not save your weekly schedule: ${error.message}`, 'error');
+      } finally {
+        button.textContent = 'Save weekly schedule & publish times';
+        updateWeeklySchedulePreview();
+      }
+    }
 
     function buildSlotPlan() {
       const dateValue = document.getElementById('slot-date').value;
@@ -120,7 +398,11 @@
 
       const firstStart = new Date(`${dateValue}T${timeValue}:00+06:00`);
       if (Number.isNaN(firstStart.getTime())) return { slots: [], error: 'Choose a valid date and time.' };
-      const existing = Store.getDB().slots.filter(slot => slot.doctorId === doctorUser.id);
+      const db = Store.getDB();
+      const existing = db.slots.filter(slot => slot.doctorId === doctorUser.id);
+      const blockedDates = db.doctorScheduleBlocks
+        .filter(block => block.doctorId === doctorUser.id)
+        .map(block => block.date);
       const slots = Array.from({ length: count }, (_, index) => {
         const startsAt = new Date(firstStart.getTime() + index * interval * 60 * 1000);
         const startTimeISO = startsAt.toISOString();
@@ -135,8 +417,10 @@
           startTimeISO,
           label: `${localDate}, ${timeLabel}`,
           modes,
+          durationMinutes: interval,
           isFuture: startsAt.getTime() > Date.now(),
           isSameDate: localDate === dateValue,
+          dateBlocked: blockedDates.includes(localDate),
           conflict: existing.some(slot => new Date(slot.startTimeISO).getTime() === startsAt.getTime())
         };
       });
@@ -148,7 +432,9 @@
       const button = document.getElementById('publish-slots-button');
       if (!preview || !button || !doctorUser) return;
       const plan = buildSlotPlan();
-      const issues = plan.slots.filter(slot => !slot.isFuture || !slot.isSameDate || slot.conflict);
+      const issues = plan.slots.filter(slot =>
+        !slot.isFuture || !slot.isSameDate || slot.conflict || slot.dateBlocked
+      );
       if (plan.error) {
         preview.innerHTML = `<span style="color:var(--danger);">${App.escapeHtml(plan.error)}</span>`;
         button.disabled = true;
@@ -159,8 +445,8 @@
         <div style="font-weight:600; margin-bottom:0.35rem;">Preview (${plan.slots.length} appointment${plan.slots.length === 1 ? '' : 's'})</div>
         <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
           ${plan.slots.map(slot => `
-            <span class="badge ${slot.conflict || !slot.isFuture || !slot.isSameDate ? 'badge-danger' : 'badge-neutral'}">
-              ${App.escapeHtml(slot.label)}${slot.conflict ? ' · already exists' : !slot.isSameDate ? ' · outside selected date' : !slot.isFuture ? ' · past time' : ''}
+            <span class="badge ${slot.conflict || slot.dateBlocked || !slot.isFuture || !slot.isSameDate ? 'badge-danger' : 'badge-neutral'}">
+              ${App.escapeHtml(slot.label)}${slot.conflict ? ' · already exists' : slot.dateBlocked ? ' · date blocked' : !slot.isSameDate ? ' · outside selected date' : !slot.isFuture ? ' · past time' : ''}
             </span>
           `).join('')}
         </div>
@@ -177,7 +463,9 @@
       }
 
       const plan = buildSlotPlan();
-      if (plan.error || plan.slots.some(slot => !slot.isFuture || !slot.isSameDate || slot.conflict)) {
+      if (plan.error || plan.slots.some(slot =>
+        !slot.isFuture || !slot.isSameDate || slot.conflict || slot.dateBlocked
+      )) {
         renderSlotPreview();
         App.toast(plan.error || 'Resolve the highlighted time conflicts before publishing.', 'error');
         return;
@@ -240,30 +528,84 @@
 
     function renderSlots() {
       const db = Store.getDB();
-      const slots = db.slots.filter(s => s.doctorId === doctorUser.id);
+      const slots = db.slots.filter(s =>
+        s.doctorId === doctorUser.id && new Date(s.startTimeISO).getTime() > Date.now()
+      );
       const container = document.getElementById('doctor-slots-list');
       const esc = App.escapeHtml;
+      const blockedDates = db.doctorScheduleBlocks
+        .filter(block => block.doctorId === doctorUser.id && block.date >= dateInDhaka(new Date()))
+        .map(block => block.date);
+      const dates = [...new Set([
+        ...slots.map(slot => dateInDhaka(slot.startTimeISO)),
+        ...blockedDates
+      ])].sort();
 
-      if (slots.length === 0) {
-        container.innerHTML = '<div style="color:var(--text-muted); font-size:0.875rem;">No future slots published.</div>';
+      if (dates.length === 0) {
+        container.innerHTML = '<div style="color:var(--text-muted); font-size:0.875rem;">No upcoming times yet. Set your weekly hours above to publish them.</div>';
         return;
       }
 
-      container.innerHTML = slots.map(s => `
-        <div style="display:flex; justify-content:space-between; align-items:center; padding:0.65rem 0.85rem; border:1px solid var(--border-color); border-radius:var(--radius-md); background:#FFFFFF;">
-          <div>
-            <strong>${esc(s.label)}</strong>
-            <div style="font-size:0.78rem; color:var(--text-muted);">UTC: ${esc(new Date(s.startTimeISO).toISOString())} • ${esc(s.modes.join(', '))}</div>
-          </div>
-          <div style="display:flex; gap:0.5rem; align-items:center;">
-            <span class="badge ${s.status === 'held' ? 'badge-warning' : s.status === 'unavailable' ? 'badge-neutral' : 'badge-verified'}">${s.status === 'held' ? 'Held / Booked' : s.status === 'unavailable' ? 'Unavailable' : 'Open'}</span>
-            ${s.status === 'held' ? '' : new Date(s.startTimeISO).getTime() > Date.now() ? `
-              <button type="button" class="btn btn-outline btn-sm" onclick="setSlotAvailability('${s.id}', ${s.status !== 'available'})">${s.status === 'available' ? 'Mark unavailable' : 'Reopen slot'}</button>
-              ${s.status === 'available' ? `<button type="button" class="btn btn-outline btn-sm" onclick="deleteSlot('${s.id}')">Delete</button>` : ''}
-            ` : ''}
-          </div>
-        </div>
-      `).join('');
+      container.innerHTML = dates.map(date => {
+        const daySlots = slots.filter(slot => dateInDhaka(slot.startTimeISO) === date);
+        const openCount = daySlots.filter(slot => slot.status === 'available').length;
+        const bookedCount = daySlots.filter(slot => slot.status === 'held').length;
+        const blocked = blockedDates.includes(date);
+        const dateLabel = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Dhaka',
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric'
+        }).format(new Date(`${date}T12:00:00+06:00`));
+        return `
+          <section style="border:1px solid var(--border-color); border-radius:var(--radius-md); padding:0.75rem; background:#F8FAFC;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.55rem;">
+              <div>
+                <strong>${esc(dateLabel)}</strong>
+                <div style="font-size:0.78rem; color:var(--text-muted);">${openCount} open · ${bookedCount} booked${blocked ? ' · date blocked' : ''}</div>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" onclick="setScheduleDateBlock('${date}', ${!blocked})">${blocked ? 'Reopen date' : 'Block date'}</button>
+            </div>
+            ${daySlots.map(slot => `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; padding:0.55rem 0; border-top:1px solid var(--border-color);">
+                <div>
+                  <strong>${esc(Store.formatSlot(slot.startTimeISO))}</strong>
+                  <div style="font-size:0.78rem; color:var(--text-muted);">
+                    ${slot.durationMinutes} min · ${esc(slot.modes.join(', '))} · ${slot.generatedBySchedule ? 'Weekly' : 'One-time'}
+                  </div>
+                </div>
+                <div style="display:flex; gap:0.45rem; align-items:center; flex-wrap:wrap;">
+                  <span class="badge ${slot.status === 'held' ? 'badge-warning' : slot.status === 'unavailable' ? 'badge-neutral' : 'badge-verified'}">
+                    ${slot.status === 'held' ? 'Booked' : slot.status === 'unavailable' ? 'Unavailable' : 'Open'}
+                  </span>
+                  ${slot.status === 'held' || slot.dayBlocked ? '' : `
+                    <button type="button" class="btn btn-outline btn-sm" onclick="setSlotAvailability('${slot.id}', ${slot.status !== 'available'})">
+                      ${slot.status === 'available' ? 'Close time' : 'Reopen time'}
+                    </button>
+                    ${slot.status === 'available' && !slot.generatedBySchedule ? `<button type="button" class="btn btn-outline btn-sm" onclick="deleteSlot('${slot.id}')">Delete</button>` : ''}
+                  `}
+                </div>
+              </div>
+            `).join('') || '<div style="font-size:0.82rem; color:var(--text-muted);">No generated times on this blocked date.</div>'}
+          </section>
+        `;
+      }).join('');
+    }
+
+    async function setScheduleDateBlock(date, blockDate) {
+      try {
+        const changedCount = await Store.setDoctorScheduleDayBlock(date, blockDate);
+        renderSlots();
+        App.toast(
+          blockDate
+            ? `Date blocked. ${changedCount} open time${changedCount === 1 ? '' : 's'} closed; booked appointments remain.`
+            : `Date reopened. ${changedCount} time${changedCount === 1 ? '' : 's'} available again.`,
+          'success'
+        );
+      } catch (error) {
+        App.toast(`Could not update this date: ${error.message}`, 'error');
+      }
     }
 
     async function setSlotAvailability(slotId, makeAvailable) {
@@ -289,6 +631,7 @@
 
       container.innerHTML = appts.map(a => {
         const pat = db.users.find(u => u.id === a.patientId);
+        const appointmentSlot = db.slots.find(slot => slot.id === a.slotId);
         const requestPending = a.status === 'Requested';
         const canOpenRoom = ['Confirmed', 'InProgress', 'Awaiting Prescription'].includes(a.status);
         return `
@@ -296,7 +639,7 @@
             <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.4rem;">
               <div>
                 <strong>${esc(pat ? pat.fullName : 'Patient')}</strong> <span style="color:var(--text-muted); font-size:0.82rem;">(#${esc(a.id)})</span>
-                <div style="font-size:0.83rem; color:var(--text-secondary);">${esc(a.slotLabel)} • ${esc(a.mode)}</div>
+                <div style="font-size:0.83rem; color:var(--text-secondary);">${esc(a.slotLabel)} • ${esc(a.mode)}${appointmentSlot ? ` • ${appointmentSlot.durationMinutes} min` : ''}</div>
               </div>
               <span class="badge ${requestPending ? 'badge-warning' : a.status === 'Rejected' ? 'badge-danger' : 'badge-verified'}">${esc(a.status)}</span>
             </div>

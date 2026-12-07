@@ -67,6 +67,9 @@ const Store = {
       this.client.from('doctor_profiles').select('*'),
       this.client.from('health_profiles').select('*'),
       this.client.from('doctor_slots').select('*').order('starts_at'),
+      this.client.from('doctor_schedule_settings').select('*'),
+      this.client.from('doctor_weekly_hours').select('*').order('weekday'),
+      this.client.from('doctor_schedule_blocks').select('*').order('blocked_date'),
       this.client.from('appointments').select('*').order('created_at', { ascending: false }),
       this.client.from('prescriptions').select('*').order('issued_at', { ascending: false }),
       this.client.from('health_records').select('*').order('created_at', { ascending: false }),
@@ -80,8 +83,9 @@ const Store = {
     ]);
     const tableNames = [
       'profiles', 'patient_profiles', 'doctor_profiles', 'health_profiles', 'doctor_slots',
-      'appointments', 'prescriptions', 'health_records', 'health_record_shares', 'medicine_corner_items', 'medicine_catalog',
-      'diagnostic_test_catalog', 'audit_logs'
+      'doctor_schedule_settings', 'doctor_weekly_hours', 'doctor_schedule_blocks',
+      'appointments', 'prescriptions', 'health_records', 'health_record_shares',
+      'medicine_corner_items', 'medicine_catalog', 'diagnostic_test_catalog', 'audit_logs'
     ];
     results.forEach((result, index) => {
       if (result.error) throw new Error(`Could not load ${tableNames[index]}: ${result.error.message}`);
@@ -89,6 +93,7 @@ const Store = {
 
     const [
       profilesResult, patientsResult, doctorsResult, healthResult, slotsResult,
+      scheduleSettingsResult, weeklyHoursResult, scheduleBlocksResult,
       appointmentsResult, prescriptionsResult, recordsResult, sharesResult, medicineResult,
       catalogResult, testCatalogResult, auditResult
     ] = results;
@@ -125,7 +130,32 @@ const Store = {
       startTimeISO: slot.starts_at,
       modes: slot.modes || [],
       status: slot.status,
-      isBooked: slot.status !== 'available'
+      isBooked: slot.status !== 'available',
+      durationMinutes: slot.appointment_duration_minutes || 30,
+      generatedBySchedule: Boolean(slot.generated_by_schedule),
+      dayBlocked: Boolean(slot.day_blocked)
+    }));
+    db.doctorScheduleSettings = (scheduleSettingsResult.data || []).reduce((result, settings) => {
+      result[settings.doctor_id] = {
+        doctorId: settings.doctor_id,
+        slotDurationMinutes: settings.slot_duration_minutes,
+        bookingWindowDays: settings.booking_window_days,
+        maxAppointmentsPerDay: settings.max_appointments_per_day,
+        updatedAt: settings.updated_at
+      };
+      return result;
+    }, {});
+    db.doctorWeeklyHours = (weeklyHoursResult.data || []).map(hours => ({
+      doctorId: hours.doctor_id,
+      weekday: hours.weekday,
+      startTime: hours.start_time,
+      endTime: hours.end_time,
+      breakStart: hours.break_start,
+      breakEnd: hours.break_end
+    }));
+    db.doctorScheduleBlocks = (scheduleBlocksResult.data || []).map(block => ({
+      doctorId: block.doctor_id,
+      date: block.blocked_date
     }));
 
     const appointmentRows = appointmentsResult.data || [];
@@ -519,19 +549,14 @@ const Store = {
 
     const oldSlots = this.indexBy(previous.slots || [], 'id');
     const newSlots = this.indexBy(next.slots || [], 'id');
+    const newSlotsToPublish = (next.slots || []).filter(slot => !oldSlots[slot.id]);
+    if (newSlotsToPublish.length) {
+      await this.publishDoctorSlots(newSlotsToPublish);
+    }
     for (const slot of next.slots || []) {
       const oldSlot = oldSlots[slot.id];
-      if (!oldSlot) {
-        await this.must(this.client.from('doctor_slots').insert({
-          doctor_id: user.id,
-          starts_at: slot.startTimeISO,
-          modes: slot.modes
-        }));
-      } else if (oldSlot.startTimeISO !== slot.startTimeISO || this.changed(oldSlot.modes, slot.modes)) {
-        await this.must(this.client.from('doctor_slots').update({
-          starts_at: slot.startTimeISO,
-          modes: slot.modes
-        }).eq('id', slot.id));
+      if (oldSlot && (oldSlot.startTimeISO !== slot.startTimeISO || this.changed(oldSlot.modes, slot.modes))) {
+        throw new Error('Change published times through the schedule controls.');
       }
     }
     for (const slotId of Object.keys(oldSlots)) {
@@ -851,6 +876,43 @@ const Store = {
     await this.refresh();
   },
 
+  async saveDoctorWeeklySchedule(schedule) {
+    if (!this.sessionUser || this.sessionUser.role !== 'doctor' || this.sessionUser.status !== 'Approved') {
+      throw new Error('Only approved doctors can publish a weekly schedule.');
+    }
+    const { data, error } = await this.client.rpc('save_doctor_weekly_schedule', {
+      target_slot_duration_minutes: schedule.slotDurationMinutes,
+      target_booking_window_days: schedule.bookingWindowDays,
+      target_max_appointments_per_day: schedule.maxAppointmentsPerDay,
+      target_weekly_hours: schedule.weeklyHours
+    });
+    if (error) throw error;
+    await this.refresh();
+    return data;
+  },
+
+  async ensureDoctorScheduleSlots(doctorId) {
+    const { data, error } = await this.client.rpc('ensure_doctor_schedule_slots', {
+      target_doctor_id: doctorId
+    });
+    if (error) throw error;
+    await this.refresh();
+    return data;
+  },
+
+  async setDoctorScheduleDayBlock(date, blockDate) {
+    if (!this.sessionUser || this.sessionUser.role !== 'doctor' || this.sessionUser.status !== 'Approved') {
+      throw new Error('Only approved doctors can block schedule dates.');
+    }
+    const { data, error } = await this.client.rpc('set_doctor_schedule_day_block', {
+      target_date: date,
+      block_date: blockDate
+    });
+    if (error) throw error;
+    await this.refresh();
+    return data;
+  },
+
   async publishDoctorSlots(slots) {
     if (!this.sessionUser || this.sessionUser.role !== 'doctor') {
       throw new Error('Sign in as a doctor to publish availability.');
@@ -864,14 +926,17 @@ const Store = {
     if (slots.some(slot => !slot.startTimeISO || !Array.isArray(slot.modes) || !slot.modes.length)) {
       throw new Error('Each appointment time needs a start time and at least one consultation type.');
     }
-    const rows = slots.map(slot => ({
-      doctor_id: this.sessionUser.id,
+    const targetSlots = slots.map(slot => ({
       starts_at: slot.startTimeISO,
-      modes: slot.modes
+      modes: slot.modes,
+      appointment_duration_minutes: slot.durationMinutes || 30
     }));
-    const { error } = await this.client.from('doctor_slots').insert(rows);
+    const { data, error } = await this.client.rpc('publish_doctor_one_off_slots', {
+      target_slots: targetSlots
+    });
     if (error) throw error;
     await this.refresh();
+    return data;
   },
 
   async revokeHealthPassportShare(shareId) {
@@ -1038,6 +1103,9 @@ function StoreEmptyDatabase() {
     healthRecords: [],
     healthRecordShares: [],
     slots: [],
+    doctorScheduleSettings: {},
+    doctorWeeklyHours: [],
+    doctorScheduleBlocks: [],
     appointments: [],
     prescriptions: [],
     medicineCorner: [],

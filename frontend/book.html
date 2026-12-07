@@ -37,6 +37,7 @@
           <div class="form-group">
             <label class="form-label" for="slot-date">2. Choose date (Bangladesh Time, UTC+6) *</label>
             <input type="date" id="slot-date" class="form-control" onchange="selectAvailabilityDate()" />
+            <div id="availability-day-pills" role="group" aria-label="Dates with appointment times" style="display:flex; gap:0.5rem; overflow-x:auto; padding:0.4rem 0;"></div>
             <div id="slot-availability-summary" style="font-size:0.8rem; color:var(--text-secondary); margin-top:0.35rem;"></div>
             <label class="form-label" style="margin-top:0.75rem;">Available time slots *</label>
             <div id="time-slot-pills" class="slot-pills"></div>
@@ -101,6 +102,16 @@
         return;
       }
 
+      const user = Store.getSession();
+      if (user && user.role === 'patient' && user.status === 'Verified') {
+        try {
+          await Store.ensureDoctorScheduleSlots(currentDoctor.id);
+          currentDoctor = Store.getDB().users.find(doctor => doctor.id === docId);
+        } catch (error) {
+          App.toast(`Could not refresh this doctor's availability: ${error.message}`, 'error');
+        }
+      }
+
       try {
         const recommendedReason = sessionStorage.getItem('mediconnect.recommendationBookingReason');
         if (recommendedReason) document.getElementById('booking-reason').value = recommendedReason;
@@ -154,6 +165,7 @@
       `).join('');
 
       const dateInput = document.getElementById('slot-date');
+      const dayContainer = document.getElementById('availability-day-pills');
       const availabilitySummary = document.getElementById('slot-availability-summary');
       const slotContainer = document.getElementById('time-slot-pills');
       const user = Store.getSession();
@@ -171,14 +183,23 @@
         s.doctorId === currentDoctor.id && new Date(s.startTimeISO).getTime() > Date.now()
       );
       const modeSlots = slots.filter(s => s.modes.includes(selectedMode));
-      const datesWithSlots = [...new Set(modeSlots.map(s => dateInDhaka(s.startTimeISO)))];
-      const datesWithAvailability = [...new Set(modeSlots.filter(s => !s.isBooked).map(s => dateInDhaka(s.startTimeISO)))];
-      const existingDateHasSlots = dateInput.value && datesWithSlots.includes(dateInput.value);
-      if (!existingDateHasSlots) dateInput.value = datesWithAvailability[0] || datesWithSlots[0] || dateInDhaka(new Date());
-
+      const datesWithSlots = [...new Set(modeSlots.map(s => dateInDhaka(s.startTimeISO)))].sort();
+      const datesWithAvailability = datesWithSlots.filter(date =>
+        modeSlots.some(slot => dateInDhaka(slot.startTimeISO) === date && slot.status === 'available' && !slot.isBooked)
+      );
+      if (!dateInput.value) {
+        dateInput.value = datesWithAvailability[0] || datesWithSlots[0] || dateInDhaka(new Date());
+      }
+      renderAvailabilityDays(datesWithSlots, modeSlots, dateInput.value);
+      const fullyBookedDays = datesWithSlots.filter(date => {
+        const daySlots = modeSlots.filter(slot => dateInDhaka(slot.startTimeISO) === date);
+        return daySlots.length > 0 && daySlots.every(slot => slot.status === 'held');
+      }).length;
       availabilitySummary.textContent = datesWithAvailability.length
-        ? `${datesWithAvailability.length} date(s) with ${modeSlots.filter(s => !s.isBooked).length} open slot(s) for ${selectedMode}.`
-        : 'No open future slots are published for this consultation mode.';
+        ? `${datesWithAvailability.length} date(s) with open times for ${selectedMode}${fullyBookedDays ? ` · ${fullyBookedDays} fully booked` : ''}.`
+        : modeSlots.length
+          ? 'No open times for this consultation mode. Select a date to view unavailable times.'
+          : `No future times are published for ${selectedMode}.`;
 
       const slotsForDate = modeSlots.filter(s => dateInDhaka(s.startTimeISO) === dateInput.value);
       const currentSelection = slotsForDate.find(s => s.id === selectedSlotId && !s.isBooked);
@@ -190,16 +211,74 @@
         return;
       }
 
-      slotContainer.innerHTML = slotsForDate.map(s => `
-        <button
-          type="button"
-          class="slot-pill ${s.isBooked ? 'booked' : ''} ${s.id === selectedSlotId ? 'selected' : ''}"
-          ${s.isBooked ? 'disabled' : ''}
-          onclick="selectSlot('${s.id}', this)"
-        >
-          ${esc(s.label)} ${s.status === 'unavailable' ? '(Unavailable)' : s.isBooked ? '(Held / booked)' : ''}
-        </button>
-      `).join('');
+      const periods = [
+        { name: 'Morning', start: 0, end: 12 },
+        { name: 'Afternoon', start: 12, end: 17 },
+        { name: 'Evening', start: 17, end: 24 }
+      ];
+      slotContainer.innerHTML = periods.map(period => {
+        const periodSlots = slotsForDate.filter(slot => {
+          const hour = hourInDhaka(slot.startTimeISO);
+          return hour >= period.start && hour < period.end;
+        });
+        if (!periodSlots.length) return '';
+        return `
+          <div style="width:100%; margin-top:0.35rem;">
+            <strong style="display:block; font-size:0.85rem; margin-bottom:0.35rem;">${period.name}</strong>
+            <div class="slot-pills">${periodSlots.map(slot => `
+              <button
+                type="button"
+                class="slot-pill ${slot.isBooked ? 'booked' : ''} ${slot.id === selectedSlotId ? 'selected' : ''}"
+                ${slot.isBooked ? 'disabled' : ''}
+                onclick="selectSlot('${slot.id}', this)"
+              >
+                ${formatBookingTime(slot.startTimeISO)} · ${slot.durationMinutes || 30} min${slot.status === 'unavailable' ? ' · Unavailable' : slot.isBooked ? ' · Booked' : ''}
+              </button>
+            `).join('')}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAvailabilityDays(dates, modeSlots, selectedDate) {
+      const container = document.getElementById('availability-day-pills');
+      const esc = App.escapeHtml;
+      container.innerHTML = dates.map(date => {
+        const daySlots = modeSlots.filter(slot => dateInDhaka(slot.startTimeISO) === date);
+        const openCount = daySlots.filter(slot => slot.status === 'available' && !slot.isBooked).length;
+        const fullyBooked = daySlots.length > 0 && daySlots.every(slot => slot.status === 'held');
+        const dateLabel = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Dhaka',
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short'
+        }).format(new Date(`${date}T12:00:00+06:00`));
+        return `
+          <button type="button"
+            class="slot-pill availability-day-pill ${date === selectedDate ? 'selected' : ''} ${openCount ? '' : 'availability-day-full'}"
+            aria-pressed="${date === selectedDate}"
+            onclick="selectAvailabilityDate('${date}')">
+            ${esc(dateLabel)} · ${openCount ? `${openCount} open` : fullyBooked ? 'Fully booked' : 'Unavailable'}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function hourInDhaka(value) {
+      return Number(new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Dhaka',
+        hour: '2-digit',
+        hourCycle: 'h23'
+      }).format(new Date(value)));
+    }
+
+    function formatBookingTime(value) {
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Dhaka',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true
+      }).format(new Date(value));
     }
 
     function dateInDhaka(value) {
@@ -213,14 +292,16 @@
       return `${part('year')}-${part('month')}-${part('day')}`;
     }
 
-    function selectAvailabilityDate() {
+    function selectAvailabilityDate(date) {
       selectedSlotId = null;
+      if (date) document.getElementById('slot-date').value = date;
       renderBookingControls();
     }
 
     function selectMode(mode) {
       selectedMode = mode;
       selectedSlotId = null;
+      document.getElementById('slot-date').value = '';
       renderBookingControls();
     }
 
@@ -292,6 +373,20 @@
       if (!slot || slot.isBooked || !slot.modes.includes(selectedMode) || new Date(slot.startTimeISO).getTime() <= Date.now()) {
         App.toast('Selected slot was just booked by another user. Please pick another slot.', 'error');
         renderBookingControls();
+        submitButton.disabled = false;
+        return;
+      }
+
+      const bookingReview = [
+        `Doctor: ${currentDoctor.fullName}`,
+        `Date and time: ${slot.label}`,
+        `Consultation: ${selectedMode}`,
+        `Duration: ${slot.durationMinutes || 30} minutes`,
+        `Fee: BDT ${Number(currentDoctor.feeBDT).toLocaleString()}`,
+        '',
+        'Send this booking request?'
+      ].join('\n');
+      if (!confirm(bookingReview)) {
         submitButton.disabled = false;
         return;
       }
