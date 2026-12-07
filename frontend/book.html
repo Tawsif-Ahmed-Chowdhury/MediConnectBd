@@ -49,12 +49,15 @@
             <textarea id="booking-reason" class="form-control" rows="3" placeholder="Describe your symptoms, duration, and any current fever or pain..." required></textarea>
           </div>
 
-          <!-- 4. Add report references; file bytes are not uploaded. -->
+          <!-- 4. Upload private report files for this consultation. -->
           <div class="form-group">
-            <label class="form-label">4. Add Past Lab Report References (file name only; file is not uploaded)</label>
+            <label class="form-label">4. Attach past medical records (up to 5 files, 5 MB each)</label>
+            <p style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:0.55rem;">
+              Files are stored privately in your Health Profile and attached to this consultation for the assigned doctor. To share them through Care Passport, select them there separately.
+            </p>
             <div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center;">
               <label class="btn btn-soft btn-sm" style="cursor:pointer;">
-                + Attach Report File
+                + Attach PDF or image
                 <input type="file" id="report-upload" accept=".pdf,.jpg,.jpeg,.png" style="display:none;" onchange="handleReportAttach(event)" />
               </label>
               <span id="attachment-count" style="font-size:0.825rem; color:var(--text-secondary);">0/5 attached</span>
@@ -81,7 +84,7 @@
     let currentDoctor = null;
     let selectedMode = 'Video Call';
     let selectedSlotId = null;
-    let attachedReports = [];
+    const attachedReports = [];
 
     document.addEventListener('DOMContentLoaded', async () => {
       await Store.ready;
@@ -98,11 +101,6 @@
         return;
       }
 
-      // Pre-populate patient existing lab report if logged in
-      const user = Store.getSession();
-      if (user && user.role === 'patient' && db.healthProfiles[user.id]?.reports?.length) {
-        attachedReports = [db.healthProfiles[user.id].reports[0].name];
-      }
       try {
         const recommendedReason = sessionStorage.getItem('mediconnect.recommendationBookingReason');
         if (recommendedReason) document.getElementById('booking-reason').value = recommendedReason;
@@ -238,7 +236,11 @@
       e.target.value = '';
       if (!file) return;
       if (attachedReports.length >= 5) {
-        App.toast('Maximum 5 lab reports allowed per appointment (FR-04).', 'error');
+        App.toast('Maximum 5 medical reports allowed per appointment.', 'error');
+        return;
+      }
+      if (!Store.getSession() || Store.getSession().role !== 'patient') {
+        App.toast('Sign in as a patient before attaching a report.', 'error');
         return;
       }
       const validationError = App.validateReportFile(file);
@@ -246,9 +248,8 @@
         App.toast(validationError, 'error');
         return;
       }
-      attachedReports.push(file.name);
+      attachedReports.push({ file, record: null });
       renderAttachedFiles();
-      e.target.value = '';
     }
 
     function removeAttachment(idx) {
@@ -259,9 +260,9 @@
     function renderAttachedFiles() {
       document.getElementById('attachment-count').textContent = `(${attachedReports.length}/5 attached)`;
       const list = document.getElementById('attached-files-list');
-      list.innerHTML = attachedReports.map((name, i) => `
+      list.innerHTML = attachedReports.map((attachment, i) => `
         <span class="badge badge-verified" style="padding:0.35rem 0.65rem;">
-          📎 ${App.escapeHtml(name)}
+          ${App.escapeHtml(attachment.file.name)}
           <button type="button" onclick="removeAttachment(${i})" style="background:none; border:none; color:inherit; font-weight:700; cursor:pointer; margin-left:0.3rem;">×</button>
         </span>
       `).join('');
@@ -276,9 +277,12 @@
         App.toast('Only Verified Patients can book appointments (BR-02). Please await Admin verification.', 'error');
         return;
       }
+      const submitButton = document.querySelector('#booking-form button[type="submit"]');
+      submitButton.disabled = true;
 
       if (!selectedSlotId) {
         document.getElementById('slot-error').classList.add('visible');
+        submitButton.disabled = false;
         return;
       }
 
@@ -288,46 +292,73 @@
       if (!slot || slot.isBooked || !slot.modes.includes(selectedMode) || new Date(slot.startTimeISO).getTime() <= Date.now()) {
         App.toast('Selected slot was just booked by another user. Please pick another slot.', 'error');
         renderBookingControls();
+        submitButton.disabled = false;
         return;
       }
 
-      slot.isBooked = true;
-      const apptId = Store.createId();
-      const newAppt = {
-        id: apptId,
-        patientId: user.id,
-        doctorId: currentDoctor.id,
-        slotId: slot.id,
-        slotLabel: slot.label,
-        startTimeISO: slot.startTimeISO,
-        mode: selectedMode,
-        reason: document.getElementById('booking-reason').value.trim(),
-        attachedReports: [...attachedReports],
-        status: 'Requested',
-        clinicalNotes: '',
-        chat: [
-          {
+      try {
+        for (const attachment of attachedReports) {
+          if (!attachment.record) {
+            attachment.record = await Store.uploadHealthRecord(attachment.file, '');
+          }
+        }
+
+        const latestDb = Store.getDB();
+        const latestSlot = latestDb.slots.find(item => item.id === selectedSlotId);
+        if (!latestSlot || latestSlot.isBooked || !latestSlot.modes.includes(selectedMode) ||
+          new Date(latestSlot.startTimeISO).getTime() <= Date.now()) {
+          App.toast('That slot is no longer available. Your uploaded reports remain private in your Health Profile; choose another slot.', 'error');
+          renderBookingControls();
+          return;
+        }
+
+        latestSlot.isBooked = true;
+        const apptId = Store.createId();
+        const reason = document.getElementById('booking-reason').value.trim();
+        const newAppt = {
+          id: apptId,
+          patientId: user.id,
+          doctorId: currentDoctor.id,
+          slotId: latestSlot.id,
+          slotLabel: latestSlot.label,
+          startTimeISO: latestSlot.startTimeISO,
+          mode: selectedMode,
+          reason,
+          attachedReports: attachedReports.map(attachment => ({
+            recordId: attachment.record.id,
+            name: attachment.record.file_name
+          })),
+          status: 'Requested',
+          clinicalNotes: '',
+          chat: [{
             sender: 'patient',
             name: user.fullName.split(' ')[0],
-            text: `Hello Doctor, I have booked for: ${document.getElementById('booking-reason').value.trim()}`,
+            text: `Hello Doctor, I have booked for: ${reason}`,
             time: 'Just now'
-          }
-        ]
-      };
+          }]
+        };
 
-      db.appointments.unshift(newAppt);
-      if (!await Store.saveDB(db)) return;
-      await Store.addAuditLog(
-        `${user.fullName} (${user.id})`,
-        'BOOK_APPOINTMENT',
-        `Appt #${apptId} with ${currentDoctor.fullName}`,
-        `Booking request submitted for ${slot.label} (${selectedMode}); time held pending doctor decision.`
-      );
+        latestDb.appointments.unshift(newAppt);
+        if (!await Store.saveDB(latestDb)) {
+          App.toast('The booking was not confirmed. Your uploaded reports remain private in your Health Profile and can be selected again.', 'error');
+          return;
+        }
+        await Store.addAuditLog(
+          `${user.fullName} (${user.id})`,
+          'BOOK_APPOINTMENT',
+          `Appt #${apptId} with ${currentDoctor.fullName}`,
+          `Booking request submitted for ${latestSlot.label} (${selectedMode}); time held pending doctor decision. ${attachedReports.length} report(s) attached.`
+        );
 
-      App.toast(`Request sent (#${apptId}). The doctor must accept it before the consultation is confirmed.`, 'success');
-      setTimeout(() => {
-        window.location.href = 'profile.html';
-      }, 1100);
+        App.toast(`Request sent (#${apptId}). The doctor must accept it before the consultation is confirmed.`, 'success');
+        setTimeout(() => {
+          window.location.href = 'profile.html';
+        }, 1100);
+      } catch (error) {
+        App.toast(`Could not upload the attached report or submit the booking: ${error.message}`, 'error');
+      } finally {
+        submitButton.disabled = false;
+      }
     }
   </script>
 </body>

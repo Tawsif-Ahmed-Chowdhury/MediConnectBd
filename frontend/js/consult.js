@@ -3,6 +3,7 @@ let currentAppt = null;
 let patientUser = null;
 let doctorUser = null;
 let patientAllergies = [];
+let consultationMedicalHistory = null;
 let rxItems = [];
 let rxTests = [];
 
@@ -139,7 +140,9 @@ function renderConsultationRoom() {
     || ['Confirmed', 'InProgress', 'Awaiting Prescription'].includes(stateLabel);
   const profile = db.healthProfiles[currentAppt.patientId] || { allergies: [], conditions: [], activeMedications: [], bloodGroup: 'Unknown', reports: [] };
   const allergies = profile.allergies || [];
-  const files = currentAppt.attachedReports || [];
+  const files = (currentAppt.attachedReports || []).map(item =>
+    typeof item === 'string' ? item : item.name || item.fileName || ''
+  ).filter(Boolean);
   document.getElementById('patient-health-summary').innerHTML = canViewHealthProfile ? `
     <div><strong>Patient:</strong> ${escapeHtml(patientUser.fullName)} • <strong>Blood:</strong> ${escapeHtml(profile.bloodGroup || 'Unknown')}</div>
     <div><strong>Allergies:</strong> ${allergies.length ? `<strong style="color:var(--danger);">${escapeHtml(allergies.join(', '))}</strong>` : 'None recorded'}</div>
@@ -174,6 +177,7 @@ async function loadConsultationMedicalHistory() {
 
 function renderConsultationMedicalHistory(history) {
   const box = document.getElementById('doctor-medical-history');
+  consultationMedicalHistory = history;
   const profile = history.health_profile || {};
   const esc = escapeHtml;
   const itemList = (items, format, empty) => {
@@ -195,6 +199,8 @@ function renderConsultationMedicalHistory(history) {
     ${itemList(profile.active_medications, item => esc(item), 'None recorded')}
     <strong>Medical records</strong>
     ${itemList(history.records, item => `${esc(item.title)} — ${esc(historyDate(item.record_date))}${item.legacy_reference ? ' (reference only)' : ''}`, 'No medical records saved')}
+    <strong>Files attached to this consultation</strong>
+    ${renderConsultationAttachments(history.attachments || [], currentAppt.attachedReports || [])}
     <strong>Prescription history</strong>
     ${itemList(history.prescriptions, item => {
       const medicines = (item.medicines || []).map(medicine => [
@@ -216,6 +222,52 @@ function renderConsultationMedicalHistory(history) {
     }, 'No prior consultations recorded')}
     <div style="font-size:0.75rem; color:var(--text-muted);">History retrieved ${esc(Store.formatDateTime(history.generated_at))}. Verify patient-reported details during the consultation.</div>
   `;
+}
+
+function renderConsultationAttachments(attachments, appointmentReports) {
+  const esc = escapeHtml;
+  if (!attachments.length) {
+    const oldFileNames = appointmentReports
+      .filter(item => typeof item === 'string')
+      .map(item => item.trim())
+      .filter(Boolean);
+    if (oldFileNames.length) {
+      return `<p style="margin:0.2rem 0 0.75rem; color:var(--text-muted);">
+        This older request saved only file names (${oldFileNames.map(esc).join(', ')}), not the file contents. Ask the patient to upload the reports to their Health Profile and share them through Care Passport.
+      </p>`;
+    }
+    return '<p style="margin:0.2rem 0 0.75rem; color:var(--text-muted);">No report files were attached to this consultation.</p>';
+  }
+
+  return `
+    <ul style="padding-left:1.1rem; margin:0.2rem 0 0.75rem;">
+      ${attachments.map(record => `
+        <li style="margin-bottom:0.35rem;">
+          ${esc(record.title || record.file_name)}
+          ${record.storage_path ? `<button type="button" class="btn btn-soft btn-sm" style="margin-left:0.35rem;" onclick="openConsultationHealthRecord('${esc(record.id)}')">Open private file</button>` : '<span style="color:var(--text-muted);">File unavailable</span>'}
+        </li>
+      `).join('')}
+    </ul>
+    <p style="font-size:0.75rem; color:var(--text-muted); margin:0 0 0.75rem;">Files are available to you only while this assigned consultation is active. Care Passport sharing is managed separately by the patient.</p>
+  `;
+}
+
+async function openConsultationHealthRecord(recordId) {
+  const record = (consultationMedicalHistory && consultationMedicalHistory.attachments || [])
+    .find(item => item.id === recordId);
+  if (!record || !record.storage_path) return;
+  const popup = window.open('about:blank', '_blank');
+  if (!popup) {
+    App.toast('Allow pop-ups to open this private report.', 'error');
+    return;
+  }
+  popup.opener = null;
+  try {
+    popup.location = await Store.createSignedHealthRecordUrl(record.storage_path);
+  } catch (error) {
+    popup.close();
+    App.toast(`Could not open consultation report: ${error.message}`, 'error');
+  }
 }
 
 function renderChat() {

@@ -124,7 +124,10 @@
             <button type="submit" class="btn btn-primary">Create secure share link</button>
           </div>
           <div>
-            <h3 style="font-size:0.95rem; margin-bottom:0.5rem;">Choose records</h3>
+            <h3 style="font-size:0.95rem; margin-bottom:0.25rem;">Choose records</h3>
+            <p style="font-size:0.78rem; color:var(--text-secondary); margin-bottom:0.5rem;">
+              Reports uploaded during booking are saved here. Select them to include them in a separate, patient-authorized Care Passport share.
+            </p>
             <div id="passport-record-options" style="display:flex; flex-direction:column; gap:0.5rem;"></div>
             <h3 style="font-size:0.95rem; margin:1rem 0 0.5rem;">Choose prescriptions</h3>
             <div id="passport-prescription-options" style="display:flex; flex-direction:column; gap:0.5rem;"></div>
@@ -350,12 +353,17 @@
       const checkedPrescriptions = checkedValues('passport-prescription');
       const checkedConsultations = checkedValues('passport-consultation');
       const records = (db.healthRecords || []).filter(record => record.patientId === patientUser.id);
+      const bookingRecordIds = new Set((db.appointments || [])
+        .filter(item => item.patientId === patientUser.id)
+        .flatMap(item => item.attachedReports || [])
+        .filter(item => item && typeof item === 'object' && item.recordId)
+        .map(item => item.recordId));
       document.getElementById('passport-record-options').innerHTML = records.length ? records.map(record => {
         const label = record.legacyReference ? `${record.title} (reference only)` : record.title;
         return `
           <label style="display:flex; gap:0.55rem; align-items:flex-start; font-size:0.85rem;">
             <input type="checkbox" name="passport-record" value="${esc(record.id)}" ${checkedRecords.has(record.id) ? 'checked' : ''} />
-            <span>${esc(label)}${record.recordDate ? ` — ${esc(Store.formatDate(record.recordDate))}` : ''}</span>
+            <span>${esc(label)}${record.recordDate ? ` — ${esc(Store.formatDate(record.recordDate))}` : ''}${bookingRecordIds.has(record.id) ? ' · Attached to a consultation' : ''}</span>
           </label>
         `;
       }).join('') : '<span style="font-size:0.83rem; color:var(--text-muted);">No report records available.</span>';
