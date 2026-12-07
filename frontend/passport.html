@@ -107,14 +107,10 @@
                 <div style="font-size:0.83rem; color:var(--text-secondary);">${esc(sharedItems || 'Patient-shared information')}</div>
                 <div style="font-size:0.8rem; color:var(--text-muted);">Access expires ${esc(App.formatDateTime(share.expires_at))}</div>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" data-share-id="${esc(share.share_id)}">Open passport</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="openDoctorHealthPassport('${esc(share.share_id)}', this)">Open passport</button>
             </article>
           `;
         }).join('');
-
-        container.querySelectorAll('[data-share-id]').forEach(button => {
-          button.addEventListener('click', () => openDoctorHealthPassport(button.dataset.shareId));
-        });
         document.getElementById('passport-status').style.display = 'none';
       } catch (error) {
         container.innerHTML = '<div style="font-size:0.87rem; color:var(--text-muted);">Shared passports could not be loaded.</div>';
@@ -122,17 +118,24 @@
       }
     }
 
-    async function openDoctorHealthPassport(shareId) {
+    async function openDoctorHealthPassport(shareId, button) {
       const status = document.getElementById('passport-status');
+      button.disabled = true;
+      button.textContent = 'Opening…';
       status.textContent = 'Opening the shared Care Passport…';
       status.style.display = 'block';
       status.style.borderColor = '';
       status.style.color = '';
+      status.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       try {
         sharedPassport = await Store.getDoctorHealthPassportShare(shareId);
         renderPassport(sharedPassport);
+        document.getElementById('passport-content').scrollIntoView({ behavior: 'smooth', block: 'start' });
       } catch (error) {
         showPassportError(`Could not open this Care Passport: ${error.message}`);
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Open passport';
       }
     }
 
