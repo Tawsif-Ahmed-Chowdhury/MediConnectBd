@@ -21,35 +21,53 @@
     <div class="grid-2" style="align-items:start;">
       <!-- Left: Add & Manage Future Slots (UTC stored, UTC+6 displayed - UC-03) -->
       <section class="card">
-        <h2 style="font-size:1.15rem; margin-bottom:1rem;">Publish Consultation Slot (UTC+6)</h2>
+        <h2 style="font-size:1.15rem; margin-bottom:0.35rem;">Add your availability</h2>
         <p style="font-size:0.82rem; color:var(--text-secondary); margin-bottom:0.75rem;">
-          Mark an open slot unavailable or reopen it later. Booking requests hold a slot automatically; rejected or cancelled requests release it.
+          Pick a date and start time, then add one or more slots at once. Times are shown in Bangladesh time.
         </p>
-        <form onsubmit="addDoctorSlot(event)" style="background:#F8FAFC; padding:1rem; border-radius:var(--radius-md); border:1px solid var(--border-color); margin-bottom:1.25rem;">
+        <form onsubmit="addDoctorSlots(event)" style="background:#F8FAFC; padding:1rem; border-radius:var(--radius-md); border:1px solid var(--border-color); margin-bottom:1.25rem;">
           <div class="grid-2" style="gap:0.75rem;">
             <div class="form-group">
-              <label class="form-label">Date (Bangladesh Time) *</label>
-              <input type="date" id="slot-date" class="form-control" required />
+              <label class="form-label" for="slot-date">Date</label>
+              <input type="date" id="slot-date" class="form-control" required onchange="renderSlotPreview()" />
             </div>
             <div class="form-group">
-              <label class="form-label">Start Time (UTC+6) *</label>
-              <input type="time" id="slot-time" class="form-control" value="18:00" required />
+              <label class="form-label" for="slot-time">First appointment time</label>
+              <input type="time" id="slot-time" class="form-control" value="18:00" required oninput="renderSlotPreview()" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="slot-count">Number of appointments</label>
+              <input type="number" id="slot-count" class="form-control" value="1" min="1" max="12" step="1" required oninput="renderSlotPreview()" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="slot-interval">Time between appointments</label>
+              <select id="slot-interval" class="form-control" onchange="renderSlotPreview()">
+                <option value="15">15 minutes</option>
+                <option value="20">20 minutes</option>
+                <option value="30" selected>30 minutes</option>
+                <option value="45">45 minutes</option>
+                <option value="60">1 hour</option>
+              </select>
             </div>
           </div>
 
           <div class="form-group">
-            <label class="form-label">Allowed Consultation Modes *</label>
-            <div style="display:flex; gap:1rem; font-size:0.875rem;">
-              <label><input type="checkbox" value="Video Call" class="slot-mode-cb" checked /> Video</label>
-              <label><input type="checkbox" value="Audio Call" class="slot-mode-cb" checked /> Audio</label>
-              <label><input type="checkbox" value="Text Chat" class="slot-mode-cb" checked /> Text Chat</label>
+            <span class="form-label">Available consultation types</span>
+            <div style="display:flex; gap:0.75rem; flex-wrap:wrap; font-size:0.875rem;">
+              <label><input type="checkbox" value="Video Call" class="slot-mode-cb" checked onchange="renderSlotPreview()" /> Video</label>
+              <label><input type="checkbox" value="Audio Call" class="slot-mode-cb" checked onchange="renderSlotPreview()" /> Audio</label>
+              <label><input type="checkbox" value="Text Chat" class="slot-mode-cb" checked onchange="renderSlotPreview()" /> Text chat</label>
             </div>
           </div>
 
-          <button type="submit" class="btn btn-primary btn-block">+ Publish Availability Slot</button>
+          <div id="slot-preview" aria-live="polite" style="font-size:0.84rem; margin:0.75rem 0;"></div>
+          <button id="publish-slots-button" type="submit" class="btn btn-primary btn-block">Publish availability</button>
         </form>
 
-        <h3 style="font-size:1rem; margin-bottom:0.65rem;">Published Slots (UTC Stored → UTC+6 Displayed)</h3>
+        <h3 style="font-size:1rem; margin-bottom:0.65rem;">Your published times</h3>
+        <p style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:0.65rem;">
+          Booking requests hold a time automatically. Rejected or cancelled requests release it. You can mark open times unavailable or reopen them.
+        </p>
         <div id="doctor-slots-list" style="display:flex; flex-direction:column; gap:0.55rem;"></div>
       </section>
 
@@ -83,58 +101,113 @@
       const bangladeshDate = dateInDhaka(new Date());
       document.getElementById('slot-date').min = bangladeshDate;
       document.getElementById('slot-date').value = bangladeshDate;
+      renderSlotPreview();
 
       renderSlots();
       renderDoctorAppointments();
     });
 
-    async function addDoctorSlot(e) {
+    function buildSlotPlan() {
+      const dateValue = document.getElementById('slot-date').value;
+      const timeValue = document.getElementById('slot-time').value;
+      const count = Number(document.getElementById('slot-count').value);
+      const interval = Number(document.getElementById('slot-interval').value);
+      const modes = Array.from(document.querySelectorAll('.slot-mode-cb:checked')).map(cb => cb.value);
+      if (!dateValue || !timeValue || !Number.isInteger(count) || count < 1 || count > 12 ||
+        !Number.isInteger(interval) || modes.length === 0) {
+        return { slots: [], error: modes.length ? 'Enter a date, start time, and 1–12 appointments.' : 'Choose at least one consultation type.' };
+      }
+
+      const firstStart = new Date(`${dateValue}T${timeValue}:00+06:00`);
+      if (Number.isNaN(firstStart.getTime())) return { slots: [], error: 'Choose a valid date and time.' };
+      const existing = Store.getDB().slots.filter(slot => slot.doctorId === doctorUser.id);
+      const slots = Array.from({ length: count }, (_, index) => {
+        const startsAt = new Date(firstStart.getTime() + index * interval * 60 * 1000);
+        const startTimeISO = startsAt.toISOString();
+        const localDate = dateInDhaka(startTimeISO);
+        const timeLabel = new Intl.DateTimeFormat('en-US', {
+          timeZone: 'Asia/Dhaka',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true
+        }).format(startsAt);
+        return {
+          startTimeISO,
+          label: `${localDate}, ${timeLabel}`,
+          modes,
+          isFuture: startsAt.getTime() > Date.now(),
+          isSameDate: localDate === dateValue,
+          conflict: existing.some(slot => new Date(slot.startTimeISO).getTime() === startsAt.getTime())
+        };
+      });
+      return { slots, error: '' };
+    }
+
+    function renderSlotPreview() {
+      const preview = document.getElementById('slot-preview');
+      const button = document.getElementById('publish-slots-button');
+      if (!preview || !button || !doctorUser) return;
+      const plan = buildSlotPlan();
+      const issues = plan.slots.filter(slot => !slot.isFuture || !slot.isSameDate || slot.conflict);
+      if (plan.error) {
+        preview.innerHTML = `<span style="color:var(--danger);">${App.escapeHtml(plan.error)}</span>`;
+        button.disabled = true;
+        return;
+      }
+
+      preview.innerHTML = `
+        <div style="font-weight:600; margin-bottom:0.35rem;">Preview (${plan.slots.length} appointment${plan.slots.length === 1 ? '' : 's'})</div>
+        <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+          ${plan.slots.map(slot => `
+            <span class="badge ${slot.conflict || !slot.isFuture || !slot.isSameDate ? 'badge-danger' : 'badge-neutral'}">
+              ${App.escapeHtml(slot.label)}${slot.conflict ? ' · already exists' : !slot.isSameDate ? ' · outside selected date' : !slot.isFuture ? ' · past time' : ''}
+            </span>
+          `).join('')}
+        </div>
+        ${issues.length ? '<div style="color:var(--danger); margin-top:0.4rem;">Fix the highlighted times before publishing.</div>' : ''}
+      `;
+      button.disabled = issues.length > 0;
+    }
+
+    async function addDoctorSlots(e) {
       e.preventDefault();
       if (doctorUser.status !== 'Approved') {
         App.toast('Only BMDC-Approved doctors can publish public slots (BR-01).', 'error');
         return;
       }
 
-      const dateVal = document.getElementById('slot-date').value;
-      const timeVal = document.getElementById('slot-time').value;
-      const modes = Array.from(document.querySelectorAll('.slot-mode-cb:checked')).map(cb => cb.value);
-
-      if (modes.length === 0) {
-        App.toast('Select at least one consultation mode.', 'error');
+      const plan = buildSlotPlan();
+      if (plan.error || plan.slots.some(slot => !slot.isFuture || !slot.isSameDate || slot.conflict)) {
+        renderSlotPreview();
+        App.toast(plan.error || 'Resolve the highlighted time conflicts before publishing.', 'error');
         return;
       }
 
-      const startISO = `${dateVal}T${timeVal}:00+06:00`;
-      if (new Date(startISO).getTime() <= Date.now()) {
-        App.toast('Publish a future consultation time.', 'error');
-        return;
+      const button = document.getElementById('publish-slots-button');
+      button.disabled = true;
+      button.textContent = 'Publishing…';
+      try {
+        await Store.publishDoctorSlots(plan.slots);
+        renderSlots();
+        App.toast(`${plan.slots.length} appointment time${plan.slots.length === 1 ? '' : 's'} published.`, 'success');
+        const lastStart = new Date(plan.slots[plan.slots.length - 1].startTimeISO);
+        const nextStart = new Date(lastStart.getTime() + Number(document.getElementById('slot-interval').value) * 60 * 1000);
+        const nextDate = dateInDhaka(nextStart.toISOString());
+        const nextTime = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Dhaka',
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23'
+        }).format(nextStart);
+        document.getElementById('slot-date').value = nextDate;
+        document.getElementById('slot-time').value = nextTime;
+        document.getElementById('slot-count').value = '1';
+      } catch (error) {
+        App.toast(`Could not publish these times: ${error.message}. Refresh the schedule before trying again.`, 'error');
+      } finally {
+        button.textContent = 'Publish availability';
+        renderSlotPreview();
       }
-      const db = Store.getDB();
-
-      // UC-03 AF1: Prevent overlapping duplicate slots
-      const conflict = db.slots.some(s => s.doctorId === doctorUser.id && s.startTimeISO === startISO);
-      if (conflict) {
-        App.toast('Slot conflict: You already have a published slot at this exact time (UC-03 AF1).', 'error');
-        return;
-      }
-
-      const [hh, mm] = timeVal.split(':');
-      const hour12 = ((Number(hh) + 11) % 12) + 1;
-      const ampm = Number(hh) >= 12 ? 'PM' : 'AM';
-      const label = `${dateVal}, ${hour12}:${mm} ${ampm}`;
-
-      db.slots.push({
-        id: Store.createId(),
-        doctorId: doctorUser.id,
-        label,
-        startTimeISO: startISO,
-        modes,
-        isBooked: false
-      });
-
-      if (!await Store.saveDB(db)) return;
-      renderSlots();
-      App.toast(`Published slot: ${label} (UTC+6)`, 'success');
     }
 
     function dateInDhaka(value) {

@@ -851,6 +851,29 @@ const Store = {
     await this.refresh();
   },
 
+  async publishDoctorSlots(slots) {
+    if (!this.sessionUser || this.sessionUser.role !== 'doctor') {
+      throw new Error('Sign in as a doctor to publish availability.');
+    }
+    if (this.sessionUser.status !== 'Approved') {
+      throw new Error('Only approved doctors can publish availability.');
+    }
+    if (!Array.isArray(slots) || slots.length < 1 || slots.length > 12) {
+      throw new Error('Publish between 1 and 12 appointment times at once.');
+    }
+    if (slots.some(slot => !slot.startTimeISO || !Array.isArray(slot.modes) || !slot.modes.length)) {
+      throw new Error('Each appointment time needs a start time and at least one consultation type.');
+    }
+    const rows = slots.map(slot => ({
+      doctor_id: this.sessionUser.id,
+      starts_at: slot.startTimeISO,
+      modes: slot.modes
+    }));
+    const { error } = await this.client.from('doctor_slots').insert(rows);
+    if (error) throw error;
+    await this.refresh();
+  },
+
   async revokeHealthPassportShare(shareId) {
     const { error } = await this.client.rpc('revoke_health_passport_share', {
       target_share_id: shareId
