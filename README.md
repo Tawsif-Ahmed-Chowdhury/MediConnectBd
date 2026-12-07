@@ -12,14 +12,14 @@ Prescription submission and appointment transitions remain database RPCs enforce
 
 ## Local development
 
-1. Copy `frontend/.env.example` to `frontend/.env` and set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_API_URL=http://localhost:3000`.
+1. Copy `frontend/.env.example` to `frontend/.env` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Set `VITE_API_URL=http://localhost:3000` when using the backend for short-lived TURN credentials.
 2. Copy `backend/.env.example` to `backend/.env` and set matching `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `ALLOWED_ORIGINS=http://localhost:5173`. Configure `TURN_URLS` and `TURN_SHARED_SECRET` with your coturn-compatible TURN service for reliable calls across restrictive networks; `TURN_CREDENTIAL_TTL_SECONDS` controls the lifetime of issued credentials.
 3. In `frontend/`, run `npm install` and `npm run dev`.
 4. In `backend/`, run `npm install` and `npm run dev`.
 5. Add the local frontend login/callback URL (for example `http://localhost:5173/login.html`) to Supabase Authentication URL Configuration.
 6. In Supabase Realtime settings, disable public channel access so the private appointment-scoped signaling policies are enforced. Configure the local and deployed frontend origins and HTTPS as usual; browsers require a secure context for camera and microphone access.
 
-Without TURN configured, calls use STUN and may fail on restrictive networks. TURN media is relayed by your configured TURN provider; with direct peer-to-peer ICE routes, the participants may see each other's network addresses. Calls are not recorded by this application.
+Without `VITE_API_URL` or TURN configured, calls use STUN and may fail on restrictive networks. TURN media is relayed by your configured TURN provider; with direct peer-to-peer ICE routes, the participants may see each other's network addresses. Calls are not recorded by this application.
 
 The browser publishable key is expected to be public and is restricted by Supabase RLS. Never put a Supabase secret or service-role key in a `VITE_` variable or frontend file. The backend accepts the Supabase anon key only to verify access tokens and perform caller-scoped database reads.
 

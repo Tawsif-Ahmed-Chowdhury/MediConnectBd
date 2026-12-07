@@ -408,11 +408,14 @@ async function joinVideoConsultation() {
     const localVideo = document.getElementById('local-video');
     localVideo.srcObject = localMediaStream;
 
-    const iceResponse = await window.MEDICONNECT_API_REQUEST(
-      `/api/consultations/${encodeURIComponent(appt.id)}/ice-servers`,
-      { accessToken: Store.authSession && Store.authSession.access_token }
-    );
-    const iceServers = iceResponse && iceResponse.data && iceResponse.data.iceServers;
+    let iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
+    if (window.MEDICONNECT_API_CONFIGURED) {
+      const iceResponse = await window.MEDICONNECT_API_REQUEST(
+        `/api/consultations/${encodeURIComponent(appt.id)}/ice-servers`,
+        { accessToken: Store.authSession && Store.authSession.access_token }
+      );
+      iceServers = iceResponse && iceResponse.data && iceResponse.data.iceServers;
+    }
     if (!Array.isArray(iceServers) || !iceServers.length) {
       throw new Error('The call network configuration is unavailable.');
     }

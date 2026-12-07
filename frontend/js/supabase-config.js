@@ -9,6 +9,7 @@ if (!VITE_SUPABASE_URL || !VITE_SUPABASE_PUBLISHABLE_KEY) {
 
 window.supabase = { createClient };
 window.MEDICONNECT_API_REQUEST = apiRequest;
+window.MEDICONNECT_API_CONFIGURED = Boolean(import.meta.env.VITE_API_URL);
 window.MEDICONNECT_SUPABASE_CONFIG = Object.freeze({
   url: VITE_SUPABASE_URL,
   anonKey: VITE_SUPABASE_PUBLISHABLE_KEY
