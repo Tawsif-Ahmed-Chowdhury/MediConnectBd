@@ -6,6 +6,19 @@ let patientAllergies = [];
 let consultationMedicalHistory = null;
 let rxItems = [];
 let rxTests = [];
+let mediaCallConnecting = false;
+let mediaCallJoined = false;
+let localMediaStream = null;
+let peerConnection = null;
+let signalChannel = null;
+let pendingIceCandidates = [];
+let mediaCallAttempt = 0;
+let microphoneEnabled = true;
+let cameraEnabled = true;
+let remoteMicrophoneEnabled = true;
+let remoteCameraEnabled = false;
+let remoteMediaStateKnown = false;
+let mediaConnectionStatus = 'idle';
 
 document.addEventListener('DOMContentLoaded', async () => {
   await Store.ready;
@@ -60,6 +73,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderConsultationRoom();
   window.setInterval(renderConsultationRoom, 1000);
   window.addEventListener('storage', renderConsultationRoom);
+  window.addEventListener('beforeunload', stopVideoCall);
 });
 
 function escapeHtml(value) {
@@ -74,6 +88,7 @@ function renderConsultationRoom() {
   const latest = db.appointments.find(a => a.id === currentAppt.id);
   if (!latest) return;
   currentAppt = latest;
+  if (currentAppt.status !== 'InProgress' && (mediaCallJoined || mediaCallConnecting)) stopVideoCall();
 
   const stateLabel = currentAppt.status;
   const roomStatus = document.getElementById('room-status');
@@ -88,11 +103,15 @@ function renderConsultationRoom() {
   const title = document.getElementById('stage-title');
   const subtitle = document.getElementById('stage-subtitle');
   const startButton = document.getElementById('btn-start-call');
-  const joinButton = document.getElementById('btn-join-call');
   const endButton = document.getElementById('btn-end-call');
+  const mediaStatus = document.getElementById('media-call-status');
   startButton.style.display = 'none';
-  joinButton.style.display = 'none';
   endButton.style.display = 'none';
+  mediaStatus.textContent = '';
+
+  const activePrescription = db.prescriptions.some(prescription =>
+    prescription.appointmentId === currentAppt.id && prescription.status === 'Active'
+  );
 
   if (stateLabel === 'Requested') {
     title.textContent = 'Waiting for the doctor to review this request';
@@ -109,10 +128,34 @@ function renderConsultationRoom() {
     const secs = String(elapsed % 60).padStart(2, '0');
     title.textContent = `${peer.fullName} • Consultation in progress (${mins}:${secs})`;
     subtitle.textContent = currentUser.role === 'patient' && !currentAppt.patientJoinedAt
-      ? 'The doctor has started. Join now to enter the consultation.'
-      : 'Consultation is in progress. This demo room does not transmit audio or video.';
-    if (currentUser.role === 'doctor') endButton.style.display = 'inline-flex';
-    if (currentUser.role === 'patient' && !currentAppt.patientJoinedAt) joinButton.style.display = 'inline-flex';
+      ? 'The doctor has started. Join the video call when you are ready.'
+      : currentUser.role === 'doctor'
+        ? activePrescription
+          ? 'Prescription issued. End the call manually when you are ready.'
+          : 'Issue the prescription during the call before ending it.'
+        : mediaCallJoined
+          ? 'Your audio and video are shared only with the assigned consultation participant.'
+          : 'Your microphone and camera stay off until you join the video call.';
+    if (currentUser.role === 'doctor') {
+      endButton.style.display = 'inline-flex';
+      endButton.disabled = !activePrescription;
+      endButton.title = activePrescription ? '' : 'Issue a prescription before ending the call.';
+    }
+    const remoteMediaNote = remoteMediaStateKnown
+      ? [
+        !remoteMicrophoneEnabled ? 'The other participant has muted their microphone.' : '',
+        !remoteCameraEnabled ? 'Their camera is off.' : ''
+      ].filter(Boolean).join(' ')
+      : '';
+    mediaStatus.textContent = mediaCallConnecting
+      ? 'Connecting your microphone, camera, and private call channel…'
+      : mediaCallJoined && mediaConnectionStatus === 'connected'
+        ? `Video call connected. ${remoteMediaNote}`
+        : mediaCallJoined && mediaConnectionStatus === 'disconnected'
+          ? 'Connection interrupted. Trying to reconnect…'
+          : mediaCallJoined
+            ? `Waiting for the other participant or establishing the peer-to-peer connection… ${remoteMediaNote}`
+            : '';
   } else if (stateLabel === 'Awaiting Prescription') {
     title.textContent = 'The call has ended';
     subtitle.textContent = currentUser.role === 'doctor'
@@ -124,16 +167,20 @@ function renderConsultationRoom() {
   }
 
   const isDoctor = currentUser.role === 'doctor';
+  syncVideoCallControls();
   document.getElementById('doctor-notes-card').style.display = isDoctor ? 'block' : 'none';
   const rxCard = document.getElementById('consult-prescription-card');
   const showPrescription = isDoctor && ['InProgress', 'Awaiting Prescription'].includes(stateLabel);
   rxCard.style.display = showPrescription ? 'block' : 'none';
   if (showPrescription) {
     const ended = stateLabel === 'Awaiting Prescription';
-    document.getElementById('prescription-state-note').textContent = ended
-      ? 'The call has ended. Submit the prescription to complete this consultation.'
-      : 'You can prepare the prescription during the call. Submission is enabled after you end the call.';
-    document.getElementById('submit-rx-button').disabled = !ended;
+    document.getElementById('prescription-state-note').textContent = activePrescription
+      ? 'Prescription submitted. End the call manually to complete this consultation.'
+      : ended
+        ? 'The call has ended. Submit the prescription to complete this consultation.'
+        : 'Prepare and submit the prescription during the call. You can end the call after it has been issued.';
+    document.getElementById('consult-rx-form').style.display = activePrescription ? 'none' : 'block';
+    document.getElementById('submit-rx-button').disabled = false;
   }
 
   const canViewHealthProfile = currentUser.role !== 'doctor'
@@ -315,35 +362,370 @@ async function startConsultation() {
   renderConsultationRoom();
 }
 
-async function joinConsultation() {
+async function joinVideoConsultation() {
   const db = Store.getDB();
   const appt = db.appointments.find(a => a.id === currentAppt.id);
-  if (currentUser.role !== 'patient' || !appt || appt.patientId !== currentUser.id || appt.status !== 'InProgress') {
-    App.toast('The patient can join only after the doctor starts the consultation.', 'error');
+  if (!appt || appt.status !== 'InProgress'
+    || (currentUser.role === 'doctor' && appt.doctorId !== currentUser.id)
+    || (currentUser.role === 'patient' && appt.patientId !== currentUser.id)) {
+    App.toast('Only an assigned participant can join an active consultation.', 'error');
     return;
   }
-  appt.patientJoinedAt = new Date().toISOString();
-  if (!await Store.saveDB(db)) return;
-  await Store.addAuditLog(`${currentUser.fullName} (${currentUser.id})`, 'JOIN_CONSULTATION', `Appt #${appt.id}`, 'Patient joined after the doctor started the consultation.');
+  if (!String(appt.mode || '').toLowerCase().includes('video')) {
+    App.toast('Live audio/video is available only for Video Call appointments.', 'error');
+    return;
+  }
+  if (mediaCallConnecting || mediaCallJoined) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    App.toast('Camera and microphone access requires a supported browser and a secure HTTPS connection.', 'error');
+    return;
+  }
+
+  const callAttempt = ++mediaCallAttempt;
+  mediaCallConnecting = true;
+  renderConsultationRoom();
+  try {
+    if (currentUser.role === 'patient' && !appt.patientJoinedAt) {
+      appt.patientJoinedAt = new Date().toISOString();
+      if (!await Store.saveDB(db)) return;
+      await Store.addAuditLog(
+        `${currentUser.fullName} (${currentUser.id})`,
+        'JOIN_CONSULTATION',
+        `Appt #${appt.id}`,
+        'Patient joined the assigned video consultation.'
+      );
+    }
+
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+    if (callAttempt !== mediaCallAttempt) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    localMediaStream = stream;
+    mediaConnectionStatus = 'connecting';
+    microphoneEnabled = true;
+    cameraEnabled = true;
+    const localVideo = document.getElementById('local-video');
+    localVideo.srcObject = localMediaStream;
+
+    const iceResponse = await window.MEDICONNECT_API_REQUEST(
+      `/api/consultations/${encodeURIComponent(appt.id)}/ice-servers`,
+      { accessToken: Store.authSession && Store.authSession.access_token }
+    );
+    const iceServers = iceResponse && iceResponse.data && iceResponse.data.iceServers;
+    if (!Array.isArray(iceServers) || !iceServers.length) {
+      throw new Error('The call network configuration is unavailable.');
+    }
+    if (callAttempt !== mediaCallAttempt) return;
+
+    peerConnection = new RTCPeerConnection({ iceServers });
+    localMediaStream.getTracks().forEach(track => peerConnection.addTrack(track, localMediaStream));
+    peerConnection.onicecandidate = event => {
+      if (!event.candidate || !signalChannel) return;
+      sendCallSignal('candidate', { candidate: event.candidate.toJSON() })
+        .catch(error => Store.reportError('Could not send a video connection candidate', error));
+    };
+    peerConnection.ontrack = event => {
+      const remoteVideo = document.getElementById('remote-video');
+      if (!remoteVideo.srcObject) {
+        remoteVideo.srcObject = event.streams[0] || new MediaStream([event.track]);
+      }
+      updateRemoteVideo();
+      remoteVideo.play().catch(error => {
+        App.toast(`Allow playback to hear and see the other participant: ${error.message}`, 'error');
+      });
+    };
+    peerConnection.oniceconnectionstatechange = () => {
+      const mediaStatus = document.getElementById('media-call-status');
+      if (!peerConnection) return;
+      if (['connected', 'completed'].includes(peerConnection.iceConnectionState)) {
+        mediaConnectionStatus = 'connected';
+        mediaStatus.textContent = 'Video call connected.';
+      } else if (peerConnection.iceConnectionState === 'disconnected') {
+        mediaConnectionStatus = 'disconnected';
+        mediaStatus.textContent = 'Connection interrupted. Trying to reconnect…';
+      } else if (peerConnection.iceConnectionState === 'failed') {
+        mediaConnectionStatus = 'failed';
+        mediaStatus.textContent = 'Could not connect. Check the network or TURN configuration, then rejoin.';
+        stopVideoCall();
+      }
+    };
+
+    await subscribeToCallSignals(appt.id);
+    if (callAttempt !== mediaCallAttempt) return;
+    mediaCallJoined = true;
+    syncVideoCallControls();
+    await sendCallSignal('ready');
+    await sendCallSignal('media-state', {
+      microphoneEnabled,
+      cameraEnabled
+    });
+    renderConsultationRoom();
+  } catch (error) {
+    if (callAttempt !== mediaCallAttempt) return;
+    stopVideoCall();
+    App.toast(`Could not join the video call: ${error.message}`, 'error');
+  } finally {
+    if (callAttempt === mediaCallAttempt) {
+      mediaCallConnecting = false;
+      renderConsultationRoom();
+    }
+  }
+}
+
+async function subscribeToCallSignals(appointmentId) {
+  const topic = `consultation:${appointmentId}`;
+  signalChannel = Store.client.channel(topic, { config: { private: true } });
+  signalChannel.on('broadcast', { event: 'signal' }, message => {
+    handleCallSignal(message.payload).catch(error => {
+      Store.reportError('Could not process video call signaling', error);
+    });
+  });
+
+  await new Promise((resolve, reject) => {
+    let settled = false;
+    const timeout = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('Timed out joining the private consultation channel.'));
+    }, 15000);
+    signalChannel.subscribe((status, error) => {
+      if (settled) return;
+      if (status === 'SUBSCRIBED') {
+        settled = true;
+        window.clearTimeout(timeout);
+        resolve();
+      } else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) {
+        settled = true;
+        window.clearTimeout(timeout);
+        reject(new Error(error && error.message ? error.message : `Signaling channel failed (${status}).`));
+      }
+    });
+  });
+}
+
+async function sendCallSignal(type, values = {}) {
+  if (!signalChannel) throw new Error('The private consultation channel is not connected.');
+  const status = await signalChannel.send({
+    type: 'broadcast',
+    event: 'signal',
+    payload: { ...values, type, from: currentUser.id }
+  });
+  if (status !== 'ok') throw new Error(`The consultation signal was not delivered (${status}).`);
+}
+
+async function handleCallSignal(signal) {
+  const peerId = currentUser.role === 'doctor' ? patientUser.id : doctorUser.id;
+  if (!signal || signal.from !== peerId || !peerConnection) return;
+
+  if (signal.type === 'ready') {
+    if (currentUser.role === 'doctor') {
+      await createConsultationOffer();
+    } else {
+      await sendCallSignal('ready-ack');
+    }
+    return;
+  }
+  if (signal.type === 'ready-ack' && currentUser.role === 'doctor') {
+    await createConsultationOffer();
+    return;
+  }
+  if (signal.type === 'offer' && currentUser.role === 'patient') {
+    if (peerConnection.signalingState !== 'stable') return;
+    await peerConnection.setRemoteDescription(signal.description);
+    await addPendingIceCandidates();
+    const answer = await peerConnection.createAnswer();
+    await peerConnection.setLocalDescription(answer);
+    await sendCallSignal('answer', { description: peerConnection.localDescription });
+    return;
+  }
+  if (signal.type === 'answer' && currentUser.role === 'doctor') {
+    if (peerConnection.signalingState !== 'have-local-offer') return;
+    await peerConnection.setRemoteDescription(signal.description);
+    await addPendingIceCandidates();
+    return;
+  }
+  if (signal.type === 'candidate' && signal.candidate) {
+    if (peerConnection.remoteDescription) {
+      await peerConnection.addIceCandidate(new RTCIceCandidate(signal.candidate));
+    } else {
+      pendingIceCandidates.push(signal.candidate);
+    }
+    return;
+  }
+  if (signal.type === 'media-state') {
+    remoteMicrophoneEnabled = Boolean(signal.microphoneEnabled);
+    remoteCameraEnabled = Boolean(signal.cameraEnabled);
+    remoteMediaStateKnown = true;
+    updateRemoteVideo();
+    if (!remoteMicrophoneEnabled || !remoteCameraEnabled) {
+      document.getElementById('media-call-status').textContent = [
+        !remoteMicrophoneEnabled ? 'The other participant has muted their microphone.' : '',
+        !remoteCameraEnabled ? 'Their camera is off.' : ''
+      ].filter(Boolean).join(' ');
+    }
+    return;
+  }
+  if (signal.type === 'left') {
+    document.getElementById('media-call-status').textContent = 'The other participant left the video call.';
+  }
+}
+
+async function createConsultationOffer() {
+  if (!peerConnection || peerConnection.signalingState !== 'stable') return;
+  const offer = await peerConnection.createOffer();
+  await peerConnection.setLocalDescription(offer);
+  await sendCallSignal('offer', { description: peerConnection.localDescription });
+}
+
+async function addPendingIceCandidates() {
+  if (!peerConnection || !peerConnection.remoteDescription) return;
+  for (const candidate of pendingIceCandidates) {
+    await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+  }
+  pendingIceCandidates = [];
+}
+
+function updateRemoteVideo() {
+  const remoteVideo = document.getElementById('remote-video');
+  const showVideo = mediaCallJoined && remoteCameraEnabled && Boolean(remoteVideo.srcObject);
+  remoteVideo.style.display = showVideo ? 'block' : 'none';
+  document.getElementById('stage-avatar').style.display = showVideo ? 'none' : 'flex';
+}
+
+function syncVideoCallControls() {
+  const active = currentAppt && currentAppt.status === 'InProgress';
+  const supportsVideo = active && String(currentAppt.mode || '').toLowerCase().includes('video');
+  const joining = supportsVideo && !mediaCallJoined;
+  const connected = active && mediaCallJoined && Boolean(localMediaStream);
+  const joinButton = document.getElementById('btn-join-call');
+  const muteButton = document.getElementById('btn-mute-mic');
+  const cameraButton = document.getElementById('btn-toggle-camera');
+  const leaveButton = document.getElementById('btn-leave-call');
+  const localVideo = document.getElementById('local-video');
+
+  joinButton.style.display = joining ? 'inline-flex' : 'none';
+  joinButton.disabled = mediaCallConnecting;
+  joinButton.textContent = mediaCallConnecting ? 'Connecting…' : 'Join Video Call';
+  muteButton.style.display = connected ? 'inline-flex' : 'none';
+  cameraButton.style.display = connected ? 'inline-flex' : 'none';
+  leaveButton.style.display = connected && currentUser.role === 'patient' ? 'inline-flex' : 'none';
+  muteButton.textContent = microphoneEnabled ? 'Mute microphone' : 'Unmute microphone';
+  muteButton.setAttribute('aria-pressed', String(!microphoneEnabled));
+  cameraButton.textContent = cameraEnabled ? 'Turn camera off' : 'Turn camera on';
+  cameraButton.setAttribute('aria-pressed', String(!cameraEnabled));
+  localVideo.style.display = connected ? 'block' : 'none';
+  if (active && !supportsVideo && !mediaCallJoined) {
+    document.getElementById('media-call-status').textContent = 'Live audio/video is not enabled for this consultation mode.';
+  }
+  updateRemoteVideo();
+}
+
+async function toggleConsultMic() {
+  if (!mediaCallJoined || !localMediaStream) return;
+  const tracks = localMediaStream.getAudioTracks();
+  if (!tracks.length) {
+    App.toast('No microphone track is available for this call.', 'error');
+    return;
+  }
+  microphoneEnabled = !microphoneEnabled;
+  tracks.forEach(track => { track.enabled = microphoneEnabled; });
+  syncVideoCallControls();
+  try {
+    await sendCallSignal('media-state', { microphoneEnabled, cameraEnabled });
+  } catch (error) {
+    Store.reportError('Could not update microphone status for the other participant', error);
+  }
+}
+
+async function toggleConsultCamera() {
+  if (!mediaCallJoined || !localMediaStream) return;
+  const tracks = localMediaStream.getVideoTracks();
+  if (!tracks.length) {
+    App.toast('No camera track is available for this call.', 'error');
+    return;
+  }
+  cameraEnabled = !cameraEnabled;
+  tracks.forEach(track => { track.enabled = cameraEnabled; });
+  syncVideoCallControls();
+  try {
+    await sendCallSignal('media-state', { microphoneEnabled, cameraEnabled });
+  } catch (error) {
+    Store.reportError('Could not update camera status for the other participant', error);
+  }
+}
+
+async function leaveVideoConsultation() {
+  if (currentUser.role !== 'patient' || !mediaCallJoined) return;
+  try {
+    await sendCallSignal('left');
+  } catch (error) {
+    Store.reportError('Could not notify the doctor that you left the video call', error);
+  }
+  stopVideoCall();
   renderConsultationRoom();
 }
 
+function stopVideoCall() {
+  const channel = signalChannel;
+  signalChannel = null;
+  if (peerConnection) {
+    peerConnection.onicecandidate = null;
+    peerConnection.ontrack = null;
+    peerConnection.oniceconnectionstatechange = null;
+    peerConnection.close();
+    peerConnection = null;
+  }
+  if (localMediaStream) {
+    localMediaStream.getTracks().forEach(track => track.stop());
+    localMediaStream = null;
+  }
+  const remoteVideo = document.getElementById('remote-video');
+  const localVideo = document.getElementById('local-video');
+  if (remoteVideo) remoteVideo.srcObject = null;
+  if (localVideo) localVideo.srcObject = null;
+  pendingIceCandidates = [];
+  mediaCallJoined = false;
+  mediaCallConnecting = false;
+  mediaCallAttempt++;
+  remoteMicrophoneEnabled = true;
+  remoteCameraEnabled = false;
+  remoteMediaStateKnown = false;
+  mediaConnectionStatus = 'idle';
+  microphoneEnabled = true;
+  cameraEnabled = true;
+  if (channel && Store.client) {
+    Store.client.removeChannel(channel).catch(error => {
+      Store.reportError('Could not close the private consultation channel', error);
+    });
+  }
+  if (document.getElementById('btn-join-call')) syncVideoCallControls();
+}
+
 async function endConsultation() {
-  const appt = Store.getDB().appointments.find(a => a.id === currentAppt.id);
+  const db = Store.getDB();
+  const appt = db.appointments.find(a => a.id === currentAppt.id);
   if (currentUser.role !== 'doctor' || !appt || appt.doctorId !== currentUser.id || appt.status !== 'InProgress') {
     App.toast('Only the assigned doctor can end an active consultation.', 'error');
     return;
   }
-  if (!confirm('End the call? You will need to submit the prescription on this page to complete the consultation.')) return;
-  const db = Store.getDB();
+  const hasActivePrescription = db.prescriptions.some(prescription =>
+    prescription.appointmentId === appt.id && prescription.status === 'Active'
+  );
+  if (!hasActivePrescription) {
+    App.toast('Issue the prescription before ending the call.', 'error');
+    return;
+  }
+  if (!confirm('End the call and complete this consultation?')) return;
   const latestAppt = db.appointments.find(a => a.id === currentAppt.id);
-  latestAppt.status = 'Awaiting Prescription';
+  latestAppt.status = 'Completed';
   latestAppt.callEndedAt = new Date().toISOString();
   latestAppt.clinicalNotes = document.getElementById('clinical-notes-input').value.trim();
   if (!await Store.saveDB(db)) return;
-  await Store.addAuditLog(`${currentUser.fullName} (${currentUser.id})`, 'END_CONSULTATION', `Appt #${latestAppt.id}`, 'Call ended; prescription submission is required to complete the appointment.');
+  currentAppt = Store.getDB().appointments.find(item => item.id === latestAppt.id) || latestAppt;
+  stopVideoCall();
+  await Store.addAuditLog(`${currentUser.fullName} (${currentUser.id})`, 'END_CONSULTATION', `Appt #${latestAppt.id}`, 'Doctor ended the call after issuing a prescription.');
   renderConsultationRoom();
-  document.getElementById('consult-prescription-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function saveClinicalNotes() {
@@ -377,6 +759,24 @@ function populateConsultMedicineSelect() {
   testSelect.innerHTML = '<option value="">Choose a test</option>' + db.diagnosticTestCatalog.map(test =>
     `<option value="${escapeHtml(test.id)}">${escapeHtml(test.category ? `${test.category} — ` : '')}${escapeHtml(test.name)}</option>`
   ).join('') + '<option value="__custom__">Other / custom test</option>';
+
+  document.getElementById('rx-medicine-search').addEventListener('input', filterConsultMedicines);
+  filterConsultMedicines();
+}
+
+function filterConsultMedicines() {
+  const query = document.getElementById('rx-medicine-search').value.trim().toLowerCase();
+  const select = document.getElementById('rx-medicine');
+  Array.from(select.options).forEach((option, index) => {
+    option.hidden = index > 0 && option.value !== '__custom__' && !option.textContent.toLowerCase().includes(query);
+  });
+  if (select.selectedOptions[0] && select.selectedOptions[0].hidden) select.value = '';
+}
+
+function selectConsultMedicine() {
+  document.getElementById('rx-medicine-search').value = '';
+  filterConsultMedicines();
+  toggleCustomMedicineFields();
 }
 
 function toggleCustomMedicineFields() {
@@ -550,8 +950,13 @@ async function submitConsultPrescription(event) {
   event.preventDefault();
   const db = Store.getDB();
   const appt = db.appointments.find(a => a.id === currentAppt.id);
-  if (currentUser.role !== 'doctor' || !appt || appt.doctorId !== currentUser.id || appt.status !== 'Awaiting Prescription') {
-    App.toast('End the consultation before submitting its prescription.', 'error');
+  if (currentUser.role !== 'doctor' || !appt || appt.doctorId !== currentUser.id
+    || !['InProgress', 'Awaiting Prescription'].includes(appt.status)) {
+    App.toast('A prescription can only be issued for your active consultation.', 'error');
+    return;
+  }
+  if (db.prescriptions.some(prescription => prescription.appointmentId === appt.id && prescription.status === 'Active')) {
+    App.toast('A prescription has already been issued for this consultation.', 'error');
     return;
   }
   if (!rxItems.length && !rxTests.length) {
@@ -605,7 +1010,6 @@ async function submitConsultPrescription(event) {
   };
   db.prescriptions.unshift(prescription);
   Store.addPrescriptionToMedicineCorner(db, prescription);
-  appt.status = 'Completed';
   delete appt.prescriptionDraft;
   if (!await Store.saveDB(db)) return;
   const issuedPrescription = Store.getDB().prescriptions.find(item =>
@@ -622,5 +1026,5 @@ async function submitConsultPrescription(event) {
     `Issued Version ${issuedPrescription.version} prescription for ${patientUser.fullName}.${overrideReason ? ' Allergy override: ' + overrideReason : ''}`
   );
   renderConsultationRoom();
-  App.toast(`Prescription ${issuedPrescription.rxNo} submitted. Consultation completed.`, 'success');
+  App.toast(`Prescription ${issuedPrescription.rxNo} issued. End the call manually when ready.`, 'success');
 }

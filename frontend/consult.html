@@ -10,7 +10,7 @@
   <header id="app-navbar" class="navbar"></header>
 
   <div style="background:#FFFFFF; border-bottom:1px solid var(--border-color); padding:0.65rem 1.5rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
-    <span class="badge badge-warning">Demo consultation room • live audio/video is not connected</span>
+    <span class="badge badge-warning">Private peer-to-peer consultation • MediConnect does not record audio/video</span>
     <div style="display:flex; gap:0.6rem; align-items:center;">
       <span id="room-status" class="badge badge-neutral">Loading appointment status…</span>
       <button type="button" class="btn btn-danger-outline btn-sm" onclick="triggerEmergencyEscalation()">Advise Emergency (999)</button>
@@ -25,16 +25,23 @@
     <div class="consult-grid">
       <div>
         <div id="video-stage" class="video-stage">
+          <video id="remote-video" class="consult-remote-video" autoplay playsinline style="display:none;"></video>
           <div id="stage-avatar" class="video-avatar-ring">MC</div>
           <h2 id="stage-title" style="font-size:1.25rem; font-weight:700; margin-bottom:0.3rem;">Consultation not started</h2>
           <p id="stage-subtitle" style="color:#94A3B8; font-size:0.875rem;">Your consultation status will appear here.</p>
+          <video id="local-video" class="consult-local-video" autoplay playsinline muted style="display:none;"></video>
         </div>
 
         <div style="display:flex; gap:0.65rem; margin-top:0.85rem; flex-wrap:wrap;">
           <button type="button" id="btn-start-call" class="btn btn-primary" onclick="startConsultation()" style="display:none;">Start Consultation</button>
-          <button type="button" id="btn-join-call" class="btn btn-primary" onclick="joinConsultation()" style="display:none;">Join Call</button>
+          <button type="button" id="btn-join-call" class="btn btn-primary" onclick="joinVideoConsultation()" style="display:none;">Join Video Call</button>
+          <button type="button" id="btn-mute-mic" class="btn btn-soft" onclick="toggleConsultMic()" style="display:none;" aria-pressed="false">Mute microphone</button>
+          <button type="button" id="btn-toggle-camera" class="btn btn-soft" onclick="toggleConsultCamera()" style="display:none;" aria-pressed="false">Turn camera off</button>
+          <button type="button" id="btn-leave-call" class="btn btn-outline" onclick="leaveVideoConsultation()" style="display:none;">Leave Call</button>
           <button type="button" id="btn-end-call" class="btn btn-danger-outline" onclick="endConsultation()" style="display:none;">End Call</button>
         </div>
+        <p id="media-call-status" role="status" aria-live="polite" style="font-size:0.85rem; color:var(--text-secondary); margin-top:0.55rem;"></p>
+        <p style="font-size:0.75rem; color:var(--text-muted); margin-top:0.35rem;">Your browser asks for camera and microphone access when you join. Calls are not recorded; direct peer connections may reveal network addresses to the other participant unless routed through TURN.</p>
 
         <div id="doctor-notes-card" class="card" style="margin-top:1.25rem; display:none;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.6rem;">
@@ -54,7 +61,8 @@
             </div>
             <div class="form-group">
               <label class="form-label" for="rx-medicine">Medicine *</label>
-              <select id="rx-medicine" class="form-control" onchange="toggleCustomMedicineFields()"></select>
+              <input id="rx-medicine-search" class="form-control" type="search" placeholder="Search by brand, generic or category..." aria-controls="rx-medicine" />
+              <select id="rx-medicine" class="form-control" onchange="selectConsultMedicine()"></select>
             </div>
             <div id="rx-custom-medicine-fields" style="display:none;">
               <div class="form-group">
@@ -89,7 +97,7 @@
                 <option>After meal</option><option>Before meal</option><option>At bedtime</option>
               </select>
             </div>
-            <button type="button" class="btn btn-soft btn-sm" onclick="addConsultMedicine()">Add medicine</button>
+            <button type="button" class="btn btn-soft btn-sm" onclick="addConsultMedicine()">Add medicine to prescription</button>
             <div id="consult-rx-medicines" style="display:flex; flex-direction:column; gap:0.5rem; margin:0.75rem 0;"></div>
             <div id="consult-allergy-override" class="form-group" style="display:none;">
               <label class="form-label" for="rx-override-reason">Allergy override justification *</label>

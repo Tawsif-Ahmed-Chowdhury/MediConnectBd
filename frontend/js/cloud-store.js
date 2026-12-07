@@ -696,7 +696,10 @@ const Store = {
   },
 
   async persistAppointmentTransition(previous, next, prescriptions) {
-    if (next.status === 'Completed' && prescriptions.some(rx => rx.appointmentId === next.id)) return;
+    if (next.status === 'Completed' && prescriptions.some(rx => rx.appointmentId === next.id)) {
+      if (previous.status === 'Awaiting Prescription') return;
+      throw new Error('Issue the prescription before ending the consultation.');
+    }
     if (previous.status === 'Requested' && ['Confirmed', 'Rejected'].includes(next.status)) {
       await this.must(this.client.rpc('respond_to_consultation', {
         target_appointment_id: next.id,
@@ -709,7 +712,7 @@ const Store = {
       await this.must(this.client.rpc('start_consultation', { target_appointment_id: next.id }));
       return;
     }
-    if (previous.status === 'InProgress' && next.status === 'Awaiting Prescription') {
+    if (previous.status === 'InProgress' && next.status === 'Completed') {
       await this.must(this.client.rpc('end_consultation', {
         target_appointment_id: next.id,
         notes: next.clinicalNotes || ''
@@ -731,7 +734,9 @@ const Store = {
       return;
     }
     if (this.channel) this.client.removeChannel(this.channel);
-    this.channel = this.client.channel(`mediconnect-${this.authSession.user.id}`)
+    this.channel = this.client.channel(`mediconnect-${this.authSession.user.id}`, {
+      config: { private: true }
+    })
       .on('postgres_changes', { event: '*', schema: 'public' }, () => {
         window.clearTimeout(this.refreshTimer);
         this.refreshTimer = window.setTimeout(async () => {
