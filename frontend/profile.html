@@ -192,7 +192,7 @@
         repList.innerHTML = '<div style="color:var(--text-muted); font-size:0.85rem;">No medical records uploaded yet.</div>';
       } else {
         repList.innerHTML = records.map(record => {
-          const date = record.recordDate ? App.formatDate(record.recordDate) : App.formatDate(record.createdAt);
+          const date = record.recordDate ? Store.formatDate(record.recordDate) : Store.formatDate(record.createdAt);
           const size = record.sizeBytes ? `${Math.max(1, Math.round(record.sizeBytes / 1024))} KB` : '';
           return `
             <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; padding:0.6rem 0.8rem; background:#F8FAFC; border:1px solid var(--border-color); border-radius:var(--radius-md); font-size:0.875rem;">
@@ -275,7 +275,7 @@
         return `
           <label style="display:flex; gap:0.55rem; align-items:flex-start; font-size:0.85rem;">
             <input type="checkbox" name="passport-record" value="${esc(record.id)}" ${checkedRecords.has(record.id) ? 'checked' : ''} />
-            <span>${esc(label)}${record.recordDate ? ` — ${esc(App.formatDate(record.recordDate))}` : ''}</span>
+            <span>${esc(label)}${record.recordDate ? ` — ${esc(Store.formatDate(record.recordDate))}` : ''}</span>
           </label>
         `;
       }).join('') : '<span style="font-size:0.83rem; color:var(--text-muted);">No report records available.</span>';
@@ -312,7 +312,7 @@
       container.innerHTML = shares.map(share => {
         const doctor = db.users.find(user => user.id === share.doctorId);
         const isActive = !share.revokedAt && new Date(share.expiresAt).getTime() > Date.now();
-        const lastAccess = share.lastAccessedAt ? ` • Last viewed ${esc(App.formatDateTime(share.lastAccessedAt))}` : '';
+        const lastAccess = share.lastAccessedAt ? ` • Last viewed ${esc(Store.formatDateTime(share.lastAccessedAt))}` : '';
         const scopeCount = Number(share.includeHealthProfile) + share.recordIds.length +
           share.prescriptionIds.length + share.appointmentIds.length;
         return `
@@ -320,7 +320,7 @@
             <div>
               <strong>${esc(doctor ? doctor.fullName : 'Verified doctor')}</strong>
               <div style="font-size:0.82rem; color:var(--text-secondary);">
-                ${scopeCount} selected item${scopeCount === 1 ? '' : 's'} • Expires ${esc(App.formatDateTime(share.expiresAt))}${lastAccess}
+                ${scopeCount} selected item${scopeCount === 1 ? '' : 's'} • Expires ${esc(Store.formatDateTime(share.expiresAt))}${lastAccess}
               </div>
               <span class="badge ${isActive ? 'badge-verified' : 'badge-neutral'}">${isActive ? 'Active' : share.revokedAt ? 'Revoked' : 'Expired'}</span>
             </div>

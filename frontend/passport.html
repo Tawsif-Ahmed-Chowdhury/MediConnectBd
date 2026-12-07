@@ -105,7 +105,7 @@
               <div>
                 <strong>${esc(share.patient_name || 'Patient')}</strong>
                 <div style="font-size:0.83rem; color:var(--text-secondary);">${esc(sharedItems || 'Patient-shared information')}</div>
-                <div style="font-size:0.8rem; color:var(--text-muted);">Access expires ${esc(App.formatDateTime(share.expires_at))}</div>
+                <div style="font-size:0.8rem; color:var(--text-muted);">Access expires ${esc(Store.formatDateTime(share.expires_at))}</div>
               </div>
               <button type="button" class="btn btn-primary btn-sm" onclick="openDoctorHealthPassport('${esc(share.share_id)}', this)">Open passport</button>
             </article>
@@ -162,7 +162,7 @@
       const details = [patient.date_of_birth ? `Date of birth: ${patient.date_of_birth}` : '', patient.gender || '']
         .filter(Boolean).join(' • ');
       document.getElementById('passport-patient-details').textContent = details;
-      document.getElementById('passport-expiry').textContent = `Access expires ${App.formatDateTime(data.expires_at)}`;
+      document.getElementById('passport-expiry').textContent = `Access expires ${Store.formatDateTime(data.expires_at)}`;
 
       const health = data.health_profile;
       document.getElementById('passport-health-profile').innerHTML = health ? `
@@ -186,7 +186,7 @@
               <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; border:1px solid var(--border-color); border-radius:var(--radius-md); padding:0.75rem;">
                 <div>
                   <strong>${esc(record.title)}</strong>
-                  <div style="font-size:0.83rem; color:var(--text-secondary);">${record.record_date ? esc(App.formatDate(record.record_date)) : 'Date not provided'}</div>
+                  <div style="font-size:0.83rem; color:var(--text-secondary);">${record.record_date ? esc(Store.formatDate(record.record_date)) : 'Date not provided'}</div>
                   ${record.legacy_reference ? '<div style="font-size:0.8rem; color:var(--text-muted);">Legacy reference only; the original file is not available.</div>' : ''}
                 </div>
                 ${record.storage_path ? `<button type="button" class="btn btn-soft btn-sm" onclick="openSharedHealthRecord('${esc(record.id)}')">Open private file</button>` : ''}
@@ -204,7 +204,7 @@
             <article style="border-top:1px solid var(--border-color); padding:0.85rem 0;">
               <div style="display:flex; justify-content:space-between; gap:0.75rem; flex-wrap:wrap;">
                 <strong>${esc(prescription.rx_number)} — ${esc(prescription.diagnosis)}</strong>
-                <span>${esc(App.formatDate(prescription.issued_at))} · ${esc(prescription.status)}</span>
+                <span>${esc(Store.formatDate(prescription.issued_at))} · ${esc(prescription.status)}</span>
               </div>
               ${(prescription.medicines || []).length ? `<div style="margin-top:0.6rem;"><strong>Medicines</strong><ul>${prescription.medicines.map(medicine => `
                 <li>${esc(medicine.name)} — ${esc(medicine.dosage || '')}${medicine.instruction ? `, ${esc(medicine.instruction)}` : ''}${medicine.duration ? `, ${esc(medicine.duration)}` : ''}</li>
@@ -224,7 +224,7 @@
           <h2 style="font-size:1.1rem; margin-bottom:0.8rem;">Shared Consultations</h2>
           ${consultations.map(consultation => `
             <article style="border-top:1px solid var(--border-color); padding:0.85rem 0;">
-              <strong>${esc(consultation.status)}${consultation.starts_at ? ` — ${esc(App.formatDateTime(consultation.starts_at))}` : ''}</strong>
+              <strong>${esc(consultation.status)}${consultation.starts_at ? ` — ${esc(Store.formatDateTime(consultation.starts_at))}` : ''}</strong>
               ${consultation.reason ? `<div style="margin-top:0.4rem;"><strong>Reason</strong><div>${esc(consultation.reason)}</div></div>` : ''}
               ${consultation.clinical_notes ? `<div style="margin-top:0.4rem;"><strong>Clinical notes</strong><div>${esc(consultation.clinical_notes)}</div></div>` : ''}
             </article>
